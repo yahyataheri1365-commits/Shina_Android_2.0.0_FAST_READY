@@ -1,0 +1,22 @@
+اصلاح خطای ساخت APK شینا 1.2.0
+
+علت خطا:
+در فایل app/src/main/java/com/example/ui/screens/ShinaAssistantScreen.kt ایمپورت graphicsLayer از بسته اشتباه وارد شده بود.
+
+اصلاح انجام‌شده:
+از:
+import androidx.compose.ui.draw.graphicsLayer
+
+به:
+import androidx.compose.ui.graphics.graphicsLayer
+
+بخش Modifier.graphicsLayer و scaleX/scaleY نیاز به تغییر ندارد.
+
+برای اصلاح مستقیم در GitHub:
+1) به مسیر app/src/main/java/com/example/ui/screens/ShinaAssistantScreen.kt بروید.
+2) Edit (آیکن مداد) را بزنید.
+3) ایمپورت بالا را با ایمپورت اصلاح‌شده جایگزین کنید.
+4) Commit changes کنید.
+5) Actions را باز و گردش کار Build Shina Android APK را دوباره اجرا کنید.
+
+این اصلاح خطای کامپایل گزارش‌شده را هدف می‌گیرد؛ موفقیت APK نهایی فقط پس از اجرای مجدد GitHub Actions تأیید می‌شود.

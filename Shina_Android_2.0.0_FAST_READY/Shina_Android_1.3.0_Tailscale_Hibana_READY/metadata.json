@@ -1,0 +1,11 @@
+{
+  "name": "دستیار شینا",
+  "description": "دستیار صوتی فارسی شینا با اتصال امن به سرور، فرمان‌های محلی، تماس و پیام با تأیید کاربر، صدای زن و مرد و بیدارباش پس‌زمینه آزمایشی",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ],
+  "version": "2.0.0",
+  "version_code": 6,
+  "versionCode": 6
+}
