@@ -343,7 +343,7 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
     private fun extractNavigationDestination(rawText: String): String? {
         val normalized = DeviceActionExecutor.normalizePersian(rawText).lowercase()
         val patterns = listOf(
-            Regex("""(?:می\\s*خوام\\s*برم|می\\s*خواهم\\s*برم|می\\s*خواهم\\s*بروم|برو\\s+به|بریم\\s+به|مسیریابی(?:\\s+کن)?\\s+به|مسیر(?:یابی)?\\s+به|من\\s+را\\s+ببر\\s+به)\\s+(.+)""")
+            Regex("""(?:می\s*خوام\s*برم|می\s*خواهم\s*برم|می\s*خواهم\s*بروم|برو\s+به|بریم\s+به|مسیریابی(?:\s+کن)?\s+به|مسیر(?:یابی)?\s+به|من\s+را\s+ببر\s+به)\s+(.+)""")
         )
         val destination = patterns.firstNotNullOfOrNull { pattern ->
             pattern.find(normalized)?.groupValues?.getOrNull(1)
