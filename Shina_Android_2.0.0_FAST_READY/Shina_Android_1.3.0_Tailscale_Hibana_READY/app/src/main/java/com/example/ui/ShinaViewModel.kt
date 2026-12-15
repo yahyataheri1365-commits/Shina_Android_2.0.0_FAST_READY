@@ -340,12 +340,47 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun extractNavigationDestination(rawText: String): String? {
+        val normalized = DeviceActionExecutor.normalizePersian(rawText).lowercase()
+        val patterns = listOf(
+            Regex("""(?:می\\s*خوام\\s*برم|می\\s*خواهم\\s*برم|می\\s*خواهم\\s*بروم|برو\\s+به|بریم\\s+به|مسیریابی(?:\\s+کن)?\\s+به|مسیر(?:یابی)?\\s+به|من\\s+را\\s+ببر\\s+به)\\s+(.+)""")
+        )
+        val destination = patterns.firstNotNullOfOrNull { pattern ->
+            pattern.find(normalized)?.groupValues?.getOrNull(1)
+        }?.trim()?.trimEnd('؟', '?', '.', ',', '،', '!')
+        return destination?.takeIf { it.isNotBlank() && it.length <= 160 }
+    }
+
     fun submitUserInput(rawText: String, fromVoice: Boolean = false) {
         val trimmed = rawText.trim()
         if (trimmed.isEmpty()) return
 
         // Local voice controls keep a hands-free session manageable without touching the screen.
         val normalized = DeviceActionExecutor.normalizePersian(trimmed).lowercase()
+
+        // Navigation is a deterministic device action: handle it locally without waiting for AI/network.
+        val navigationDestination = extractNavigationDestination(trimmed)
+        if (navigationDestination != null) {
+            _uiState.update { state ->
+                state.copy(
+                    aiState = AiCallState.Idle,
+                    messages = (state.messages + ChatMessage(isUser = true, text = trimmed)).takeLast(40)
+                )
+            }
+            when (val result = actionExecutor.openNavigation(navigationDestination)) {
+                is DeviceActionResult.Success -> appendAssistantMessage(
+                    result.messageFa, badge = "مسیریابی", speak = fromVoice, listenNext = fromVoice
+                )
+                is DeviceActionResult.Failure -> appendAssistantMessage(
+                    result.messageFa, badge = "مسیریابی", speak = fromVoice, listenNext = fromVoice
+                )
+                is DeviceActionResult.NeedsPermission -> appendAssistantMessage(
+                    result.messageFa, badge = "مسیریابی", speak = fromVoice, listenNext = fromVoice
+                )
+            }
+            return
+        }
+
         if (handlePendingCommandInput(trimmed, normalized)) return
 
         val stopConversationPhrases = listOf(
