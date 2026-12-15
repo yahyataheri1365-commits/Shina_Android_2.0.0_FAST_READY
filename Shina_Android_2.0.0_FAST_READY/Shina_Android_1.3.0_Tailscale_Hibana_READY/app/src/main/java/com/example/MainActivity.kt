@@ -1,6 +1,7 @@
 package com.example
 
 import android.Manifest
+import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Build
@@ -55,6 +56,7 @@ import com.example.ui.ShinaViewModel
 import com.example.ui.screens.CommandsSettingsScreen
 import com.example.ui.screens.DrivingGuardScreen
 import com.example.ui.screens.ShinaAssistantScreen
+import com.example.ui.screens.ActivationGate
 import com.example.ui.theme.ShinaCardSurface
 import com.example.ui.theme.ShinaCyan
 import com.example.ui.theme.ShinaCyanContainer
@@ -71,7 +73,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             ShinaTheme {
-                ShinaRootApp()
+                ActivationGate(activity = this@MainActivity) {
+                    ShinaRootApp()
+                }
             }
         }
     }
