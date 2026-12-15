@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - 'feature/**'
   workflow_dispatch:
 
 permissions:
@@ -11,7 +12,7 @@ permissions:
 
 jobs:
   build:
-    name: Build Shina Android 2.0.0 Debug APK
+    name: Build Shina Android Debug APK
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -61,7 +62,7 @@ jobs:
       - name: Make Gradle wrapper executable
         run: chmod +x "$PROJECT_DIR/gradlew"
 
-      - name: Build Shina Android 2.0.0 Debug APK
+      - name: Build Shina Android development Debug APK
         run: >-
           "$PROJECT_DIR/gradlew" --project-dir "$PROJECT_DIR" --no-daemon --stacktrace :app:assembleDebug
 

@@ -107,6 +107,7 @@ dependencies {
   // implementation(libs.coil.compose)
   // implementation(libs.converter.moshi)
   implementation(libs.firebase.ai)
+  implementation(libs.firebase.auth)
   // Uncomment to use Firestore:
   // implementation(libs.firebase.firestore)
 
