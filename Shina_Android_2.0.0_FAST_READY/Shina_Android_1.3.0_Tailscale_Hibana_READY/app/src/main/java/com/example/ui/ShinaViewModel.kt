@@ -899,6 +899,11 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
                 text,
                 thenListenForCommand = listenNext || _uiState.value.isHandsFreeConversationActive
             )
+        } else if (_uiState.value.settings.wakeWordEnabled && !_uiState.value.isHandsFreeConversationActive) {
+            // Keep the wake-word flow alive even when spoken replies are turned off.
+            // Follow-up prompts listen for the answer directly; normal replies return to wake standby.
+            if (listenNext) voiceEngine.listenForWakeWordCommand()
+            else voiceEngine.startWakeWordStandby()
         }
     }
 
