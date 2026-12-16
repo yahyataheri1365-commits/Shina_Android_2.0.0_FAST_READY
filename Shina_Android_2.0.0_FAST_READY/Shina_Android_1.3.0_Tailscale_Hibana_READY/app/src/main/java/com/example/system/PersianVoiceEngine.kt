@@ -298,6 +298,27 @@ class PersianVoiceEngine(private val context: Context) {
         startRecognitionInternal(ListeningMode.LISTENING_COMMAND)
     }
 
+    /**
+     * Called after the wake phrase is heard when spoken replies are disabled,
+     * or when Shina needs to collect a follow-up command without requiring
+     * the user to say the wake phrase a second time.
+     */
+    fun listenForWakeWordCommand() {
+        desiredContinuousWakeMode = true
+        desiredHandsFreeConversation = false
+        _isHandsFreeConversationActive.value = false
+        if (!hasAudioPermission()) {
+            _events.tryEmit(VoiceEvent.Error("برای استفاده از فرمان صوتی، مجوز میکروفون لازم است."))
+            return
+        }
+        if (_isSpeaking.value) {
+            pendingResumeMode = ListeningMode.LISTENING_COMMAND
+            return
+        }
+        pendingResumeMode = null
+        startRecognitionInternal(ListeningMode.LISTENING_COMMAND)
+    }
+
     fun startHandsFreeConversation() {
         if (!hasAudioPermission()) {
             _events.tryEmit(VoiceEvent.Error("برای شروع مکالمهٔ بدون دخالت دست، اجازهٔ میکروفون لازم است."))
