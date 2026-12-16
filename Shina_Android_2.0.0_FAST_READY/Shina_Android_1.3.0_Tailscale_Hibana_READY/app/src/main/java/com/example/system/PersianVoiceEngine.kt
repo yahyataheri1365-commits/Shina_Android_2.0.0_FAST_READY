@@ -340,11 +340,16 @@ class PersianVoiceEngine(private val context: Context) {
         mainHandler.post {
             if (!SpeechRecognizer.isRecognitionAvailable(context)) {
                 _listeningMode.value = ListeningMode.IDLE
-                if (mode == ListeningMode.LISTENING_COMMAND) {
-                    _events.tryEmit(
-                        VoiceEvent.Error("سرویس تشخیص گفتار روی این دستگاه فعال نیست؛ می‌توانید دستور را تایپ کنید.")
-                    )
+                if (mode == ListeningMode.WAITING_FOR_WAKE_WORD) {
+                    desiredContinuousWakeMode = false
                 }
+                if (mode == ListeningMode.LISTENING_COMMAND && desiredHandsFreeConversation) {
+                    desiredHandsFreeConversation = false
+                    _isHandsFreeConversationActive.value = false
+                }
+                _events.tryEmit(
+                    VoiceEvent.Error("سرویس تشخیص گفتار روی این دستگاه فعال نیست؛ می‌توانید دستور را تایپ کنید.")
+                )
                 return@post
             }
 
@@ -413,11 +418,34 @@ class PersianVoiceEngine(private val context: Context) {
             override fun onError(error: Int) {
                 _rmsLevel.value = 0f
                 _partialText.value = ""
-                if (mode == ListeningMode.LISTENING_COMMAND && desiredHandsFreeConversation && !_isSpeaking.value &&
-                    error != SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS &&
-                    error != SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED &&
-                    error != SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE
-                ) {
+
+                // Permission and language failures are terminal. Retrying them every few
+                // hundred milliseconds leaves the microphone service running indefinitely.
+                val permanentError = error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ||
+                    error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
+                    error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE
+                if (permanentError) {
+                    _listeningMode.value = ListeningMode.IDLE
+                    if (mode == ListeningMode.WAITING_FOR_WAKE_WORD) {
+                        desiredContinuousWakeMode = false
+                    }
+                    if (mode == ListeningMode.LISTENING_COMMAND && desiredHandsFreeConversation) {
+                        desiredHandsFreeConversation = false
+                        _isHandsFreeConversationActive.value = false
+                    }
+                    val message = when (error) {
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
+                            "مجوز میکروفون در دسترس نیست؛ از تنظیمات گوشی دوباره اجازه بدهید."
+                        SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
+                        SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
+                            "تشخیص گفتار فارسی در سرویس فعلی گوشی پشتیبانی یا نصب نیست؛ بستهٔ زبان فارسی را نصب کنید یا دستور را تایپ کنید."
+                        else -> "تشخیص گفتار در دسترس نیست."
+                    }
+                    _events.tryEmit(VoiceEvent.Error(message))
+                    return
+                }
+
+                if (mode == ListeningMode.LISTENING_COMMAND && desiredHandsFreeConversation && !_isSpeaking.value) {
                     _listeningMode.value = ListeningMode.IDLE
                     val delay = when (error) {
                         SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> 1_200L
