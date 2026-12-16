@@ -337,6 +337,7 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
             speakAssistant(greeting, thenListenForCommand = true)
         } else {
             voiceEngine.playWakeChime()
+            voiceEngine.listenForWakeWordCommand()
         }
     }
 
