@@ -85,6 +85,9 @@ fun ShinaRootApp(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     var serverUsername by remember { mutableStateOf("") }
     var serverPassword by remember { mutableStateOf("") }
+    var serverPhone by remember { mutableStateOf("") }
+    var serverOtpCode by remember { mutableStateOf("") }
+    var serverLoginMode by remember { mutableStateOf("sms") }
 
     var hasMicPermission by remember {
         mutableStateOf(
@@ -355,27 +358,80 @@ fun ShinaRootApp(
             onDismissRequest = {
                 viewModel.dismissServerLoginDialog()
                 serverPassword = ""
+                serverOtpCode = ""
+                viewModel.resetServerOtp()
             },
             title = { Text("ورود امن به شینای آنلاین") },
             text = {
                 androidx.compose.foundation.layout.Column {
-                    Text("برای استفاده از Hibana و سرویس‌های تنظیم‌شده روی سرور، با همان حساب نسخهٔ وب شینا وارد شوید. ابتدا Tailscale گوشی باید متصل باشد.")
-                    Text("سرور خصوصی: shina.tail968d27.ts.net", style = MaterialTheme.typography.labelSmall)
-                    OutlinedTextField(
-                        value = serverUsername,
-                        onValueChange = { serverUsername = it },
-                        label = { Text("نام کاربری شینا") },
-                        singleLine = true,
-                        enabled = !uiState.serverLoginLoading
-                    )
-                    OutlinedTextField(
-                        value = serverPassword,
-                        onValueChange = { serverPassword = it },
-                        label = { Text("رمز عبور شینا") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        enabled = !uiState.serverLoginLoading
-                    )
+                    Text("شماره‌ای را وارد کنید که قبلاً به حساب شینای موردنظر متصل شده است. اپ ثبت‌نام جداگانه انجام نمی‌دهد. برای اتصال به سرور خصوصی، Tailscale گوشی باید متصل باشد.")
+                    Text("سرور: shina.tail968d27.ts.net", style = MaterialTheme.typography.labelSmall)
+                    androidx.compose.foundation.layout.Row {
+                        TextButton(
+                            enabled = !uiState.serverLoginLoading,
+                            onClick = {
+                                serverLoginMode = "sms"
+                                serverOtpCode = ""
+                                viewModel.resetServerOtp()
+                            }
+                        ) { Text(if (serverLoginMode == "sms") "✓ ورود پیامکی" else "ورود پیامکی") }
+                        TextButton(
+                            enabled = !uiState.serverLoginLoading,
+                            onClick = {
+                                serverLoginMode = "password"
+                                serverOtpCode = ""
+                                viewModel.resetServerOtp()
+                            }
+                        ) { Text(if (serverLoginMode == "password") "✓ ورود با رمز" else "ورود با رمز") }
+                    }
+
+                    if (serverLoginMode == "sms") {
+                        OutlinedTextField(
+                            value = serverPhone,
+                            onValueChange = { serverPhone = it },
+                            label = { Text("شماره موبایل متصل به حساب شینا") },
+                            placeholder = { Text("0912...") },
+                            singleLine = true,
+                            enabled = !uiState.serverLoginLoading
+                        )
+                        if (uiState.serverOtpSent) {
+                            OutlinedTextField(
+                                value = serverOtpCode,
+                                onValueChange = { serverOtpCode = it.filter { ch -> ch.isDigit() || ch in '۰'..'۹' || ch in '٠'..'٩' }.take(8) },
+                                label = { Text("کد تأیید پیامکی") },
+                                singleLine = true,
+                                enabled = !uiState.serverLoginLoading
+                            )
+                            TextButton(
+                                enabled = !uiState.serverLoginLoading,
+                                onClick = { viewModel.requestServerOtp(serverPhone) }
+                            ) { Text("ارسال دوبارهٔ کد") }
+                        }
+                    } else {
+                        OutlinedTextField(
+                            value = serverUsername,
+                            onValueChange = { serverUsername = it },
+                            label = { Text("نام کاربری شینا") },
+                            singleLine = true,
+                            enabled = !uiState.serverLoginLoading
+                        )
+                        OutlinedTextField(
+                            value = serverPassword,
+                            onValueChange = { serverPassword = it },
+                            label = { Text("رمز عبور شینا") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            enabled = !uiState.serverLoginLoading
+                        )
+                    }
+
+                    if (!uiState.serverLoginInfo.isNullOrBlank()) {
+                        Text(
+                            text = uiState.serverLoginInfo.orEmpty(),
+                            color = ShinaCyan,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                     if (!uiState.serverLoginError.isNullOrBlank()) {
                         Text(
                             text = uiState.serverLoginError.orEmpty(),
@@ -387,11 +443,27 @@ fun ShinaRootApp(
             },
             confirmButton = {
                 Button(
-                    enabled = !uiState.serverLoginLoading && serverUsername.isNotBlank() && serverPassword.isNotBlank(),
-                    onClick = { viewModel.loginToServer(serverUsername.trim(), serverPassword) }
+                    enabled = !uiState.serverLoginLoading && when (serverLoginMode) {
+                        "sms" -> if (uiState.serverOtpSent) serverOtpCode.length in 4..8 else serverPhone.trim().length >= 8
+                        else -> serverUsername.isNotBlank() && serverPassword.isNotBlank()
+                    },
+                    onClick = {
+                        if (serverLoginMode == "sms") {
+                            if (uiState.serverOtpSent) viewModel.verifyServerOtp(serverPhone, serverOtpCode)
+                            else viewModel.requestServerOtp(serverPhone)
+                        } else {
+                            viewModel.loginToServer(serverUsername.trim(), serverPassword)
+                        }
+                    }
                 ) {
                     if (uiState.serverLoginLoading) CircularProgressIndicator()
-                    else Text("ورود و اتصال")
+                    else Text(
+                        when {
+                            serverLoginMode == "password" -> "ورود و اتصال"
+                            uiState.serverOtpSent -> "تأیید کد و ورود"
+                            else -> "ارسال کد پیامکی"
+                        }
+                    )
                 }
             },
             dismissButton = {
@@ -400,6 +472,8 @@ fun ShinaRootApp(
                     onClick = {
                         viewModel.dismissServerLoginDialog()
                         serverPassword = ""
+                        serverOtpCode = ""
+                        viewModel.resetServerOtp()
                     }
                 ) { Text("فعلاً استفادهٔ آفلاین") }
             }
