@@ -29,7 +29,7 @@ class ShinaServerClient(context: Context) {
     private val appContext = context.applicationContext
     private val tokenStore = EncryptedTokenStore(appContext)
 
-    @Volatile private var currentChatId: Long? = null
+    @Volatile private var currentChatId: Long? = tokenStore.readChatId()
 
     suspend fun hasCachedToken(): Boolean = withContext(Dispatchers.IO) { tokenStore.read() != null }
 
@@ -63,6 +63,7 @@ class ShinaServerClient(context: Context) {
         if (token.isBlank()) throw IOException("سرور شینا توکن ورود برنگرداند.")
         tokenStore.save(token)
         currentChatId = null
+        tokenStore.saveChatId(null)
         result.optString("username", cleanUsername)
     }
 
@@ -124,6 +125,7 @@ class ShinaServerClient(context: Context) {
         val reply = result.optString("reply").trim()
         if (reply.isBlank()) throw IOException("سرور شینا پاسخ متنی معتبری برنگرداند.")
         currentChatId = result.optLong("chat_id").takeIf { it > 0L }
+        tokenStore.saveChatId(currentChatId)
         ServerChatReply(
             text = reply,
             providerName = result.optString("provider_name", "هوش مصنوعی شینا"),
@@ -220,8 +222,17 @@ private class EncryptedTokenStore(context: Context) {
         }
     }
 
+    fun readChatId(): Long? = prefs.getLong(CHAT_ID_KEY, 0L).takeIf { it > 0L }
+
+    fun saveChatId(chatId: Long?) {
+        prefs.edit().apply {
+            if (chatId == null || chatId <= 0L) remove(CHAT_ID_KEY)
+            else putLong(CHAT_ID_KEY, chatId)
+        }.apply()
+    }
+
     fun clear() {
-        prefs.edit().remove(TOKEN_KEY).apply()
+        prefs.edit().remove(TOKEN_KEY).remove(CHAT_ID_KEY).apply()
     }
 
     private fun getOrCreateKey(): SecretKey {
@@ -247,6 +258,7 @@ private class EncryptedTokenStore(context: Context) {
         private const val ANDROID_KEY_STORE = "AndroidKeyStore"
         private const val KEY_ALIAS = "shina.private.server.token.v1"
         private const val TOKEN_KEY = "encrypted_access_token"
+        private const val CHAT_ID_KEY = "last_server_chat_id"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val IV_LENGTH = 12
     }
