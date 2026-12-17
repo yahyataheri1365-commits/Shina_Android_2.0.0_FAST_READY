@@ -51,6 +51,62 @@ class ShinaServerClient(context: Context) {
         }
     }
 
+    suspend fun requestLoginOtp(phone: String): String = withContext(Dispatchers.IO) {
+        val normalizedPhone = normalizePhone(phone)
+        require(normalizedPhone.matches(Regex("^\\+?[0-9]{8,20}$"))) {
+            "شماره موبایل را با کد کشور و بدون فاصله به‌درستی وارد کنید."
+        }
+        val body = JSONObject().put("phone", normalizedPhone)
+        val result = requestJson("POST", "/api/auth/otp/send", body, null)
+        result.optString("message").ifBlank { "کد تأیید پیامکی درخواست شد." }
+    }
+
+    suspend fun verifyLoginOtp(phone: String, code: String): String = withContext(Dispatchers.IO) {
+        val normalizedPhone = normalizePhone(phone)
+        val normalizedCode = normalizeDigits(code).filter { it.isDigit() }
+        require(normalizedPhone.matches(Regex("^\\+?[0-9]{8,20}$"))) {
+            "شماره موبایل معتبر نیست."
+        }
+        require(normalizedCode.length in 4..8) { "کد پیامکی باید بین ۴ تا ۸ رقم باشد." }
+
+        val body = JSONObject()
+            .put("phone", normalizedPhone)
+            .put("code", normalizedCode)
+        val result = requestJson("POST", "/api/auth/otp/verify", body, null)
+        val tokenContainer = result.optJSONObject("data")
+            ?: result.optJSONObject("result")
+            ?: result
+        val token = tokenContainer.optString("access_token")
+            .ifBlank { tokenContainer.optString("token") }
+        if (token.isBlank()) {
+            throw IOException("کد تأیید پاسخ داده شد، اما توکن ورود از سرور دریافت نشد. پاسخ API سرور باید بررسی شود.")
+        }
+
+        // OTP must authenticate the already-linked account; the app never calls register here.
+        tokenStore.save(token)
+        currentChatId = null
+        tokenStore.saveChatId(null)
+
+        val user = tokenContainer.optJSONObject("user")
+        user?.optString("username")?.takeIf { it.isNotBlank() }
+            ?: tokenContainer.optString("username").ifBlank { normalizedPhone }
+    }
+
+    private fun normalizeDigits(value: String): String = buildString(value.length) {
+        value.forEach { ch ->
+            append(
+                when (ch) {
+                    in '۰'..'۹' -> ('0'.code + (ch - '۰')).toChar()
+                    in '٠'..'٩' -> ('0'.code + (ch - '٠')).toChar()
+                    else -> ch
+                }
+            )
+        }
+    }
+
+    private fun normalizePhone(value: String): String =
+        normalizeDigits(value).trim().replace(Regex("[\\s()\\-]"), "")
+
     suspend fun login(username: String, password: String): String = withContext(Dispatchers.IO) {
         val cleanUsername = username.trim()
         require(cleanUsername.length in 3..32) { "نام کاربری باید بین ۳ تا ۳۲ نویسه باشد." }
