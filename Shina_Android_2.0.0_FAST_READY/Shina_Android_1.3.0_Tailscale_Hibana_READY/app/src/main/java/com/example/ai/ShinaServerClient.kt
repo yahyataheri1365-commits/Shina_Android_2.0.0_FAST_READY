@@ -7,6 +7,7 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -19,6 +20,19 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 class ShinaAuthenticationException(message: String) : IOException(message)
+
+data class ServerChatMessage(
+    val id: Long,
+    val role: String,
+    val content: String,
+    val createdAt: Long
+)
+
+data class ServerConversation(
+    val chatId: Long,
+    val title: String,
+    val messages: List<ServerChatMessage>
+)
 
 /**
  * Connects the Android app to the user's private Shina Next server.
@@ -121,6 +135,84 @@ class ShinaServerClient(context: Context) {
         currentChatId = null
         tokenStore.saveChatId(null)
         result.optString("username", cleanUsername)
+    }
+
+    suspend fun restoreMostRecentConversation(): ServerConversation? = withContext(Dispatchers.IO) {
+        val token = tokenStore.read()
+            ?: throw ShinaAuthenticationException("برای بازیابی گفتگوها ابتدا وارد حساب شینا شوید.")
+
+        // The API returns chats ordered by updated_at DESC and messages ordered by id.
+        val chats = requestJsonArray("/api/chats", token)
+        if (chats.length() == 0) {
+            currentChatId = null
+            tokenStore.saveChatId(null)
+            return@withContext null
+        }
+
+        val latest = chats.optJSONObject(0)
+            ?: throw IOException("پاسخ فهرست گفتگوهای شینا معتبر نیست.")
+        val chatId = latest.optLong("id")
+        if (chatId <= 0L) throw IOException("شناسهٔ گفتگوی سرور معتبر نیست.")
+
+        val messageRows = requestJsonArray("/api/chats/$chatId/messages", token)
+        val restoredMessages = buildList {
+            for (index in 0 until messageRows.length()) {
+                val row = messageRows.optJSONObject(index) ?: continue
+                val role = row.optString("role")
+                val content = row.optString("content").trim()
+                if ((role == "user" || role == "assistant") && content.isNotBlank()) {
+                    add(
+                        ServerChatMessage(
+                            id = row.optLong("id"),
+                            role = role,
+                            content = content,
+                            createdAt = row.optLong("created_at")
+                        )
+                    )
+                }
+            }
+        }
+
+        currentChatId = chatId
+        tokenStore.saveChatId(chatId)
+        ServerConversation(
+            chatId = chatId,
+            title = latest.optString("title", "گفت‌وگوی شینا"),
+            messages = restoredMessages
+        )
+    }
+
+    private fun requestJsonArray(path: String, bearerToken: String): JSONArray {
+        val connection = (URL(BASE_URL.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = CONNECT_TIMEOUT_MS
+            readTimeout = READ_TIMEOUT_MS
+            useCaches = false
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("Authorization", "Bearer $bearerToken")
+        }
+
+        try {
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val responseText = stream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() }.orEmpty()
+            if (status !in 200..299) {
+                val error = runCatching { JSONObject(responseText) }.getOrElse { JSONObject() }
+                val detail = error.optString("detail").ifBlank { "خطای دریافت تاریخچهٔ شینا (HTTP $status)." }
+                if (status == 401 || status == 403) {
+                    tokenStore.clear()
+                    throw ShinaAuthenticationException("نشست شینا منقضی شده است؛ دوباره وارد شوید.")
+                }
+                throw ApiException(status, detail)
+            }
+            return try {
+                JSONArray(responseText)
+            } catch (e: Exception) {
+                throw IOException("ساختار تاریخچهٔ برگشتی از سرور شینا معتبر نیست.", e)
+            }
+        } finally {
+            connection.disconnect()
+        }
     }
 
     suspend fun synthesizePersianSpeech(text: String, gender: VoiceGender): ByteArray = withContext(Dispatchers.IO) {
