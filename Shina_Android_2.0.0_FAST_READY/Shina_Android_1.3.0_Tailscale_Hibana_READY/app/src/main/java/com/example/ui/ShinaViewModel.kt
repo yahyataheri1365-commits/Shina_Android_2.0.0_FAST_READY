@@ -124,6 +124,17 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val connected = runCatching { aiRepository.hasServerSession() }.getOrDefault(false)
             _uiState.update { it.copy(isServerConnected = connected, showServerLoginDialog = !connected) }
+            if (connected) {
+                val restored = runCatching { aiRepository.restoreMostRecentConversation() }
+                    .onFailure { Log.w(TAG, "Could not restore Shina history at startup", it) }
+                    .getOrNull()
+                val history = restored?.messages.orEmpty().map { message ->
+                    ChatMessage(isUser = message.role == "user", text = message.content)
+                }
+                if (history.isNotEmpty()) {
+                    _uiState.update { it.copy(messages = history.takeLast(40)) }
+                }
+            }
         }
     }
 
@@ -250,8 +261,19 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun completeServerLogin() {
+    private suspend fun completeServerLogin() {
+        val restoredMessages = runCatching {
+            aiRepository.restoreMostRecentConversation()?.messages.orEmpty().map { message ->
+                ChatMessage(
+                    isUser = message.role == "user",
+                    text = message.content
+                )
+            }
+        }.onFailure { Log.w(TAG, "Could not restore server conversation history", it) }
+            .getOrDefault(emptyList())
+
         _uiState.update {
+            val startingMessages = restoredMessages.takeLast(36).ifEmpty { it.messages }
             it.copy(
                 serverLoginLoading = false,
                 isServerConnected = true,
@@ -259,10 +281,10 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
                 serverLoginError = null,
                 serverLoginInfo = null,
                 serverOtpSent = false,
-                messages = (it.messages + ChatMessage(
+                messages = (startingMessages + ChatMessage(
                     isUser = false,
-                    text = "ورود پیامکی به حساب شینا موفق بود. اکنون از هوش مصنوعی تنظیم‌شده روی سرور مرکزی استفاده می‌کنم.",
-                    actionBadge = "ورود پیامکی"
+                    text = "ورود به حساب شینا موفق بود. اکنون از هوش مصنوعی تنظیم‌شده روی سرور مرکزی استفاده می‌کنم.",
+                    actionBadge = "اتصال آنلاین"
                 )).takeLast(40)
             )
         }
