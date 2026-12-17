@@ -46,6 +46,9 @@ class ShinaAiRepository(context: Context) {
     suspend fun verifyLoginOtp(phone: String, code: String): String =
         serverClient.verifyLoginOtp(phone, code)
 
+    suspend fun restoreMostRecentConversation(): ServerConversation? =
+        serverClient.restoreMostRecentConversation()
+
     suspend fun logoutFromServer() = serverClient.logout()
 
     suspend fun synthesizePersianSpeech(text: String, gender: VoiceGender): ByteArray =
