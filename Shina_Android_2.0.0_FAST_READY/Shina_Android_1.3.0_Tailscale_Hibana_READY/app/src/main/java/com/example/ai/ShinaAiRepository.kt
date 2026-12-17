@@ -40,6 +40,12 @@ class ShinaAiRepository(context: Context) {
     suspend fun loginToServer(username: String, password: String): String =
         serverClient.login(username, password)
 
+    suspend fun requestLoginOtp(phone: String): String =
+        serverClient.requestLoginOtp(phone)
+
+    suspend fun verifyLoginOtp(phone: String, code: String): String =
+        serverClient.verifyLoginOtp(phone, code)
+
     suspend fun logoutFromServer() = serverClient.logout()
 
     suspend fun synthesizePersianSpeech(text: String, gender: VoiceGender): ByteArray =
