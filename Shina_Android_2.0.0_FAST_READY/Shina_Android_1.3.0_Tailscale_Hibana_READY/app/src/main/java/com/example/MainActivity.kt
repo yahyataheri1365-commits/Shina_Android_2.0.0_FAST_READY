@@ -364,7 +364,7 @@ fun ShinaRootApp(
             title = { Text("ورود امن به شینای آنلاین") },
             text = {
                 androidx.compose.foundation.layout.Column {
-                    Text("با همان حساب قبلی شینا وارد شوید. این صفحه حساب جدید نمی‌سازد. برای اتصال به سرور خصوصی، Tailscale گوشی باید متصل باشد.")
+                    Text("شماره‌ای را وارد کنید که قبلاً به حساب شینای موردنظر متصل شده است. اپ ثبت‌نام جداگانه انجام نمی‌دهد. برای اتصال به سرور خصوصی، Tailscale گوشی باید متصل باشد.")
                     Text("سرور: shina.tail968d27.ts.net", style = MaterialTheme.typography.labelSmall)
                     androidx.compose.foundation.layout.Row {
                         TextButton(
@@ -390,7 +390,7 @@ fun ShinaRootApp(
                             value = serverPhone,
                             onValueChange = { serverPhone = it },
                             label = { Text("شماره موبایل متصل به حساب شینا") },
-                            placeholder = { Text("+98912...") },
+                            placeholder = { Text("0912...") },
                             singleLine = true,
                             enabled = !uiState.serverLoginLoading
                         )
