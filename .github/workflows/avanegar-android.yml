@@ -1,0 +1,52 @@
+name: Avanegar Android 0.2.1 Build
+
+on:
+  push:
+    branches: ["avanegar-0.2.1-build"]
+    paths:
+      - "Avanegar/Avanegar_Shina_0.2.0_Source.zip"
+      - "Avanegar/patch/**"
+      - ".github/workflows/avanegar-android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-debug-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.13.2"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools"
+      - name: Install Android SDK 36
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Extract and apply 0.2.1 build configuration
+        run: |
+          zip -FF Avanegar/Avanegar_Shina_0.2.0_Source.zip --out /tmp/avanegar-repaired.zip
+          unzip -o -q /tmp/avanegar-repaired.zip -d /tmp/avanegar-src
+          cp Avanegar/patch/build.gradle.kts /tmp/avanegar-src/Avanegar/build.gradle.kts
+          cp Avanegar/patch/app/build.gradle.kts /tmp/avanegar-src/Avanegar/app/build.gradle.kts
+          test -f /tmp/avanegar-src/Avanegar/app/src/main/java/ai/shina/avanegar/MainActivity.kt
+      - name: Build debug APK
+        working-directory: /tmp/avanegar-src/Avanegar
+        run: gradle --no-daemon clean :app:assembleDebug
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Avanegar-0.2.1-debug
+          path: /tmp/avanegar-src/Avanegar/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
