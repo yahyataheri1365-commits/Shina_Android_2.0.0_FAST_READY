@@ -10,6 +10,11 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.graphics.Paint
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextDirectionHeuristics
+import android.text.TextPaint
+import java.io.IOException
 import android.graphics.pdf.PdfDocument
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -42,6 +47,7 @@ class MainActivity : ComponentActivity() {
     private var recorder: MediaRecorder? = null
     private var speech: SpeechRecognizer? = null
     private var activeFile: File? = null
+    private var lastCompletedRecording: File? = null
     private val stamp get() = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -53,26 +59,35 @@ class MainActivity : ComponentActivity() {
         val dir = File(filesDir, "recordings").apply { mkdirs() }
         val file = File(dir, "ShinaAI_$stamp.m4a")
         val r = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) MediaRecorder(this) else @Suppress("DEPRECATION") MediaRecorder()
-        r.setAudioSource(MediaRecorder.AudioSource.MIC)
-        r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-        r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-        r.setAudioEncodingBitRate(128000)
-        r.setAudioSamplingRate(44100)
-        r.setOutputFile(file.absolutePath)
-        r.prepare()
-        r.start()
-        recorder = r
-        activeFile = file
-        return file.name
+        try {
+            r.setAudioSource(MediaRecorder.AudioSource.MIC)
+            r.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            r.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            r.setAudioEncodingBitRate(128000)
+            r.setAudioSamplingRate(44100)
+            r.setOutputFile(file.absolutePath)
+            r.prepare()
+            r.start()
+            recorder = r
+            activeFile = file
+            lastCompletedRecording = null
+            return file.name
+        } catch (e: Exception) {
+            try { r.release() } catch (_: Exception) {}
+            file.delete()
+            throw e
+        }
     }
 
     private fun stopRecording(): String {
         val r = recorder ?: return "ضبط فعالی وجود ندارد."
         return try {
             r.stop()
-            activeFile?.name ?: "فایل ضبط شد"
+            lastCompletedRecording = activeFile?.takeIf { it.exists() && it.length() > 0L }
+            lastCompletedRecording?.name ?: "فایل ضبط شد"
         } catch (_: Exception) {
             activeFile?.delete()
+            lastCompletedRecording = null
             "ضبط کامل نشد؛ دوباره تلاش کنید."
         } finally {
             r.release()
@@ -114,21 +129,49 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun writePdf(uri: android.net.Uri, text: String) {
+        val output = contentResolver.openOutputStream(uri)
+            ?: throw IOException("امکان ایجاد فایل PDF وجود ندارد.")
         val doc = PdfDocument()
-        val page = doc.startPage(PdfDocument.PageInfo.Builder(595, 842, 1).create())
-        val paint = Paint().apply { textSize = 16f; isAntiAlias = true }
-        val lines = text.lines().flatMap { line ->
-            if (line.length <= 52) listOf(line) else line.chunked(52)
+        try {
+            val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                textSize = 16f
+                color = android.graphics.Color.BLACK
+            }
+            val contentWidth = 495
+            val pageContentHeight = 742
+            val layout = StaticLayout.Builder.obtain(text, 0, text.length, textPaint, contentWidth)
+                .setAlignment(Layout.Alignment.ALIGN_OPPOSITE)
+                .setTextDirection(TextDirectionHeuristics.RTL)
+                .setIncludePad(true)
+                .setBreakStrategy(Layout.BREAK_STRATEGY_HIGH_QUALITY)
+                .build()
+
+            var pageTop = 0
+            var pageNumber = 1
+            do {
+                val page = doc.startPage(PdfDocument.PageInfo.Builder(595, 842, pageNumber).create())
+                val canvas = page.canvas
+                canvas.save()
+                canvas.translate(50f, 50f - pageTop)
+                canvas.clipRect(0, pageTop, contentWidth, pageTop + pageContentHeight)
+                layout.draw(canvas)
+                canvas.restore()
+                doc.finishPage(page)
+                pageTop += pageContentHeight
+                pageNumber++
+            } while (pageTop < layout.height)
+            doc.writeTo(output)
+        } finally {
+            try { output.close() } finally { doc.close() }
         }
-        var y = 55f
-        for (line in lines) {
-            if (y > 800f) break
-            page.canvas.drawText(line, 550f - paint.measureText(line), y, paint)
-            y += 26f
-        }
-        doc.finishPage(page)
-        try { contentResolver.openOutputStream(uri)?.use { doc.writeTo(it) } }
-        finally { doc.close() }
+    }
+
+    private fun exportRecording(uri: android.net.Uri) {
+        val source = lastCompletedRecording?.takeIf { it.exists() && it.length() > 0L }
+            ?: throw IOException("فایل ضبط‌شده‌ای برای خروجی وجود ندارد.")
+        val output = contentResolver.openOutputStream(uri)
+            ?: throw IOException("امکان ذخیره فایل صوتی وجود ندارد.")
+        output.use { destination -> source.inputStream().use { input -> input.copyTo(destination) } }
     }
 
     @Composable
@@ -153,6 +196,10 @@ class MainActivity : ComponentActivity() {
         val pdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
             if (uri != null) try { writePdf(uri, transcript); status = "PDF ذخیره شد." }
             catch (e: Exception) { status = "ذخیره PDF ناموفق بود: ${e.localizedMessage}" }
+        }
+        val audioExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/mp4")) { uri ->
+            if (uri != null) try { exportRecording(uri); status = "فایل صوتی در گوشی ذخیره شد." }
+            catch (e: Exception) { status = "ذخیره فایل صوتی ناموفق بود: ${e.localizedMessage}" }
         }
         MaterialTheme(colorScheme = lightColorScheme(
             primary = Color(0xFF176B65),
@@ -191,6 +238,12 @@ class MainActivity : ComponentActivity() {
                             }, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
                                 Icon(Icons.Default.Mic, contentDescription = null, modifier = Modifier.padding(end = 8.dp))
                                 Text(if (recording) "پایان ضبط و ذخیره" else "شروع ضبط")
+                            }
+                            if (!recording && lastCompletedRecording?.exists() == true) {
+                                OutlinedButton(
+                                    onClick = { audioExportLauncher.launch(lastCompletedRecording?.name ?: "ShinaAI_Recording.m4a") },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("ذخیره فایل ضبط‌شده در گوشی") }
                             }
                         }
                     }
