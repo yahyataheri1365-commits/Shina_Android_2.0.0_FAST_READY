@@ -36,8 +36,12 @@ jobs:
           packages: "platform-tools"
       - name: Install Android SDK 36
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
-      - name: Extract Avanegar source
-        run: unzip Avanegar/Avanegar_Shina_0.2.0_Source.zip -d /tmp/avanegar-src
+      - name: Repair and extract Avanegar source
+        run: |
+          zip -FF Avanegar/Avanegar_Shina_0.2.0_Source.zip --out /tmp/avanegar-repaired.zip
+          unzip -o -q /tmp/avanegar-repaired.zip -d /tmp/avanegar-src
+          test -f /tmp/avanegar-src/Avanegar/app/build.gradle.kts
+          test -f /tmp/avanegar-src/Avanegar/app/src/main/java/ai/shina/avanegar/MainActivity.kt
       - name: Build debug APK
         working-directory: /tmp/avanegar-src/Avanegar
         run: gradle --no-daemon clean :app:assembleDebug
