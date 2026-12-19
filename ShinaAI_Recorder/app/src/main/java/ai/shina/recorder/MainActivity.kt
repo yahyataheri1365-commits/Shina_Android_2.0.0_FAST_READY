@@ -146,7 +146,7 @@ class MainActivity : ComponentActivity() {
         val speechPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             if (granted) {
                 busy = true
-                startPersianSpeech({ transcript = if (transcript.isBlank()) it else "$transcript\\n$it"; busy = false; status = "تبدیل گفتار انجام شد." },
+                startPersianSpeech({ transcript = if (transcript.isBlank()) it else "$transcript\n$it"; busy = false; status = "تبدیل گفتار انجام شد." },
                     { status = it; busy = false })
             } else status = "اجازه دسترسی به میکروفون داده نشد."
         }
