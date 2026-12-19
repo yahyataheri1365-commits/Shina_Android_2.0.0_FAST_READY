@@ -10,8 +10,8 @@ android {
         applicationId = "ai.shina.recorder"
         minSdk = 24
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.2.2"
+        versionCode = 4
+        versionName = "0.2.3"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
