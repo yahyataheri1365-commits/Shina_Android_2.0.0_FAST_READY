@@ -1,0 +1,36 @@
+name: Shina AI Recorder 0.2.2 APK
+on:
+  push:
+    branches: ["shina-ai-0.2.2-rebuild"]
+    paths:
+      - "ShinaAI_Recorder/**"
+      - ".github/workflows/shina-recorder-build.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.13.2"
+      - name: Build debug APK
+        working-directory: ShinaAI_Recorder
+        run: gradle --no-daemon clean assembleDebug
+      - name: Verify APK and brand
+        working-directory: ShinaAI_Recorder
+        run: |
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          ls -lh app/build/outputs/apk/debug/app-debug.apk
+          ! grep -RniE 'Avanegar|اوا.?نگار' app/src/main
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Shina-AI-Recorder-0.2.2-APK
+          path: ShinaAI_Recorder/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
