@@ -135,6 +135,13 @@ class MainActivity : ComponentActivity() {
                 catch (e: Exception) { status = "شروع ضبط ناموفق بود: ${e.localizedMessage}" }
             } else status = "اجازه دسترسی به میکروفون داده نشد."
         }
+        val speechPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) {
+                busy = true
+                startPersianSpeech({ transcript = if (transcript.isBlank()) it else "$transcript\\n$it"; busy = false; status = "تبدیل گفتار انجام شد." },
+                    { status = it; busy = false })
+            } else status = "اجازه دسترسی به میکروفون داده نشد."
+        }
         val pdfLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
             if (uri != null) try { writePdf(uri, transcript); status = "PDF ذخیره شد." }
             catch (e: Exception) { status = "ذخیره PDF ناموفق بود: ${e.localizedMessage}" }
@@ -162,7 +169,7 @@ class MainActivity : ComponentActivity() {
                             Text("تبدیل گفتار به متن فارسی", style = MaterialTheme.typography.titleLarge)
                             Button(enabled = !busy, onClick = {
                                 if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                                    permission.launch(Manifest.permission.RECORD_AUDIO)
+                                    speechPermission.launch(Manifest.permission.RECORD_AUDIO)
                                 } else {
                                     busy = true
                                     startPersianSpeech({ transcript = if (transcript.isBlank()) it else "$transcript\n$it"; busy = false; status = "تبدیل گفتار انجام شد." },
