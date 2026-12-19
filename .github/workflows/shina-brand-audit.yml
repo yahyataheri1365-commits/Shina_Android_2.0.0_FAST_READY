@@ -1,0 +1,39 @@
+name: Shina AI 0.2.2 Source Audit
+
+on:
+  push:
+    branches: ["shina-ai-0.2.2-branding"]
+    paths:
+      - ".github/workflows/shina-brand-audit.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Recover source archive
+        run: |
+          zip -FF Avanegar/Avanegar_Shina_0.2.0_Source.zip --out /tmp/source-repaired.zip
+          mkdir -p /tmp/source
+          unzip -o -q /tmp/source-repaired.zip -d /tmp/source
+          echo "=== SOURCE TREE ==="
+          find /tmp/source/Avanegar -maxdepth 7 -type f | sort
+          echo "=== APP IDENTITY REFERENCES ==="
+          grep -RniE 'Avanegar|اوا.?نگار|app_name|applicationLabel|MainActivity|Recorder|SpeechRecognizer|Pdf' /tmp/source/Avanegar/app/src/main 2>/dev/null | head -n 500 || true
+          echo "=== MAIN ACTIVITY ==="
+          find /tmp/source/Avanegar/app/src/main -name 'MainActivity.kt' -print -exec sed -n '1,260p' {} \;
+          echo "=== MANIFEST AND STRINGS ==="
+          find /tmp/source/Avanegar/app/src/main -type f \( -name 'AndroidManifest.xml' -o -name 'strings.xml' \) -print -exec cat {} \;
+      - name: Repack recovered source
+        run: |
+          cd /tmp/source
+          zip -qr /tmp/Avanegar-recovered-source.zip Avanegar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Shina-0.2.2-recovered-source
+          path: /tmp/Avanegar-recovered-source.zip
+          retention-days: 7
