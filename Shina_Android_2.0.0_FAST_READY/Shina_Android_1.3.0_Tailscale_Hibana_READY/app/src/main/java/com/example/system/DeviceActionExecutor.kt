@@ -406,6 +406,29 @@ class DeviceActionExecutor(private val context: Context) {
         }
     }
 
+    fun openNavigation(destination: String): DeviceActionResult {
+            val cleanDestination = destination.trim()
+            if (cleanDestination.isBlank()) {
+                return DeviceActionResult.Failure("مقصد مسیریابی مشخص نیست.")
+            }
+            return try {
+                val encodedDestination = Uri.encode(cleanDestination)
+                val intent = Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("geo:0,0?q=$encodedDestination")
+                ).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+                DeviceActionResult.Success(
+                    "مقصد «$cleanDestination» در برنامه نقشه باز شد. برای محاسبه مسیر، موقعیت مکانی را در نقشه فعال کنید."
+                )
+            } catch (e: Exception) {
+                Log.e(TAG, "Unable to open navigation destination", e)
+                DeviceActionResult.Failure("برنامه نقشه سازگار پیدا نشد یا امکان باز کردن مقصد وجود ندارد.")
+            }
+        }
+
     fun openApp(appName: String): DeviceActionResult {
         val norm = normalizePersian(appName).lowercase()
         val pm = context.packageManager
