@@ -181,6 +181,18 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     Text("وضعیت: $status", style = MaterialTheme.typography.bodyMedium)
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("درباره برنامه", style = MaterialTheme.typography.titleLarge)
+                            Text("برنامه‌نویس: یحیی طاهری")
+                            Text("وب‌سایت رسمی: shinaai.github.io/ShinaAI")
+                            TextButton(onClick = {
+                                startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://shinaai.github.io/ShinaAI/")))
+                            }, modifier = Modifier.fillMaxWidth()) {
+                                Text("مشاهده وب‌سایت رسمی شینا")
+                            }
+                        }
+                    }
                     Text("نام برنامه: Shina AI  |  نسخه 0.2.2", style = MaterialTheme.typography.labelMedium)
                 }
             }
