@@ -1,7 +1,7 @@
 name: Shina AI Recorder 0.2.3 APK
 on:
   push:
-    branches: ["shina-ai-0.2.3-rebuild"]
+    branches: ["shina-ai-0.2.3-brand-refresh"]
     paths:
       - "ShinaAI_Recorder/**"
       - ".github/workflows/shina-recorder-build.yml"
@@ -23,6 +23,10 @@ jobs:
       - name: Build debug APK
         working-directory: ShinaAI_Recorder
         run: gradle --no-daemon clean assembleDebug
+      - name: Verify APK and app metadata
+        run: |
+          test -s ShinaAI_Recorder/app/build/outputs/apk/debug/app-debug.apk
+          echo "APK exists and is non-empty"
       - name: Verify APK and brand
         working-directory: ShinaAI_Recorder
         run: |
