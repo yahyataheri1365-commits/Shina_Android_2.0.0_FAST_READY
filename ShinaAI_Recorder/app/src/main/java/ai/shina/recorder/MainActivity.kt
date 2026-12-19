@@ -154,29 +154,28 @@ class MainActivity : ComponentActivity() {
             if (uri != null) try { writePdf(uri, transcript); status = "PDF ذخیره شد." }
             catch (e: Exception) { status = "ذخیره PDF ناموفق بود: ${e.localizedMessage}" }
         }
-        MaterialTheme(colorScheme = darkColorScheme(
-            primary = Color(0xFF55D6C2),
-            onPrimary = Color(0xFF06201E),
-            secondary = Color(0xFF8DAAFF),
-            background = Color(0xFF071426),
-            surface = Color(0xFF12243A),
-            onSurface = Color(0xFFEAF3FF),
-            onBackground = Color(0xFFEAF3FF)
+        MaterialTheme(colorScheme = lightColorScheme(
+            primary = Color(0xFF176B65),
+            onPrimary = Color.White,
+            secondary = Color(0xFF27877E),
+            onSecondary = Color.White,
+            background = Color(0xFFF4EBDD),
+            surface = Color.White,
+            onSurface = Color(0xFF174F4B),
+            onBackground = Color(0xFF174F4B),
+            surfaceVariant = Color(0xFFE9F0EA),
+            onSurfaceVariant = Color(0xFF66847D)
         )) {
-            Surface(Modifier.fillMaxSize(), color = Color(0xFF071426)) {
-                Box(
-                    Modifier.fillMaxSize().background(
-                        Brush.verticalGradient(listOf(Color(0xFF102B46), Color(0xFF071426), Color(0xFF101A35)))
-                    )
-                ) {
+            Surface(Modifier.fillMaxSize(), color = Color(0xFFF4EBDD)) {
+                Box(Modifier.fillMaxSize().background(Color(0xFFF4EBDD))) {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Surface(shape = RoundedCornerShape(18.dp), color = Color(0xFF174B5B)) {
-                            Icon(Icons.Default.GraphicEq, contentDescription = "Shina AI audio", tint = Color(0xFF65E6D0), modifier = Modifier.padding(12.dp).size(34.dp))
+                        Surface(shape = RoundedCornerShape(18.dp), color = Color(0xFF176B65)) {
+                            Icon(Icons.Default.GraphicEq, contentDescription = "Shina AI audio", tint = Color.White, modifier = Modifier.padding(12.dp).size(34.dp))
                         }
                         Column {
-                            Text("Shina AI", style = MaterialTheme.typography.headlineLarge, color = Color(0xFFF2F7FF))
-                            Text("ضبط صدا و تبدیل گفتار فارسی", style = MaterialTheme.typography.bodyMedium, color = Color(0xFFB7C9DD))
+                            Text("Shina AI", style = MaterialTheme.typography.headlineLarge, color = Color(0xFF174F4B))
+                            Text("ضبط صدا و تبدیل گفتار فارسی", style = MaterialTheme.typography.bodyMedium, color = Color(0xFF66847D))
                         }
                     }
                     Card(Modifier.fillMaxWidth()) {
@@ -224,7 +223,7 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
-                    Text("نام برنامه: Shina AI  |  نسخه 0.2.2", style = MaterialTheme.typography.labelMedium, color = Color(0xFF9FB4CC))
+                    Text("نام برنامه: Shina AI  |  نسخه 0.2.3", style = MaterialTheme.typography.labelMedium, color = Color(0xFF66847D))
                 }
                 }
             }
