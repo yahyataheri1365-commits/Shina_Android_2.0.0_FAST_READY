@@ -375,17 +375,23 @@ class DeviceActionExecutor(private val context: Context) {
         }
     }
 
-    /** Opens the system dialer only after the user confirms the selected contact. */
-    fun openDialerConfirmed(phoneNumber: String): DeviceActionResult {
+    /** Places the call only after a spoken confirmation and the Android CALL_PHONE grant. */
+    fun placeCallConfirmed(phoneNumber: String): DeviceActionResult {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+            return DeviceActionResult.NeedsPermission(
+                Manifest.permission.CALL_PHONE,
+                "برای تماس مستقیم بدون لمس صفحه، اجازهٔ تماس تلفنی لازم است."
+            )
+        }
         return try {
-            val dialIntent = Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", phoneNumber, null)).apply {
+            val callIntent = Intent(Intent.ACTION_CALL, Uri.fromParts("tel", phoneNumber, null)).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(dialIntent)
-            DeviceActionResult.Success("شماره‌گیر باز شد؛ برای شروع تماس، دکمهٔ تماس گوشی را بزنید.")
+            context.startActivity(callIntent)
+            DeviceActionResult.Success("تماس با شمارهٔ انتخاب‌شده برقرار می‌شود.")
         } catch (e: Exception) {
-            Log.e(TAG, "Error launching confirmed dialer", e)
-            DeviceActionResult.Failure("امکان باز کردن شماره‌گیر گوشی وجود ندارد.")
+            Log.e(TAG, "Error placing confirmed call", e)
+            DeviceActionResult.Failure("برقراری تماس مستقیم ممکن نشد؛ مجوز تماس و سیم‌کارت را بررسی کن.")
         }
     }
 
