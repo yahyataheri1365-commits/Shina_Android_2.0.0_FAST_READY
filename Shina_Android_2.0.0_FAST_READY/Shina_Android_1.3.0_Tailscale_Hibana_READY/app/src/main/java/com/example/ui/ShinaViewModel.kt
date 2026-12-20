@@ -99,7 +99,9 @@ data class ShinaUiState(
     val isServerConnected: Boolean = false,
     val showServerLoginDialog: Boolean = false,
     val serverLoginLoading: Boolean = false,
-    val serverLoginError: String? = null
+    val serverLoginError: String? = null,
+    val serverLoginInfo: String? = null,
+    val serverOtpSent: Boolean = false
 )
 
 class ShinaViewModel(application: Application) : AndroidViewModel(application) {
@@ -196,6 +198,73 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissServerLoginDialog() {
         _uiState.update { it.copy(showServerLoginDialog = false, serverLoginError = null) }
+    }
+
+    fun resetServerOtp() {
+        _uiState.update {
+            it.copy(serverOtpSent = false, serverLoginInfo = null, serverLoginError = null)
+        }
+    }
+
+    fun requestServerOtp(phone: String) {
+        if (_uiState.value.serverLoginLoading) return
+        _uiState.update { it.copy(serverLoginLoading = true, serverLoginError = null, serverLoginInfo = null) }
+        viewModelScope.launch {
+            try {
+                aiRepository.requestLoginOtp(phone)
+                _uiState.update {
+                    it.copy(
+                        serverLoginLoading = false,
+                        serverOtpSent = true,
+                        serverLoginInfo = "درخواست کد تأیید ثبت شد. پیامک را بررسی کنید."
+                    )
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Shina SMS OTP request failed", e)
+                _uiState.update {
+                    it.copy(
+                        serverLoginLoading = false,
+                        serverLoginError = e.localizedMessage ?: "ارسال کد پیامکی ناموفق بود."
+                    )
+                }
+            }
+        }
+    }
+
+    fun verifyServerOtp(phone: String, code: String) {
+        if (_uiState.value.serverLoginLoading) return
+        _uiState.update { it.copy(serverLoginLoading = true, serverLoginError = null, serverLoginInfo = null) }
+        viewModelScope.launch {
+            try {
+                aiRepository.verifyLoginOtp(phone, code)
+                _uiState.update {
+                    it.copy(
+                        serverLoginLoading = false,
+                        isServerConnected = true,
+                        showServerLoginDialog = false,
+                        serverLoginError = null,
+                        serverLoginInfo = null,
+                        serverOtpSent = false,
+                        messages = (it.messages + ChatMessage(
+                            isUser = false,
+                            text = "ورود به حساب شینا موفق بود. اکنون از هوش مصنوعی تنظیم‌شده روی سرور مرکزی استفاده می‌کنم.",
+                            actionBadge = "اتصال آنلاین"
+                        )).takeLast(40)
+                    )
+                }
+                if (_uiState.value.settings.voiceReplyEnabled) {
+                    speakAssistant("ورود به شینا موفق بود. بفرمایید.")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Shina SMS OTP verification failed", e)
+                _uiState.update {
+                    it.copy(
+                        serverLoginLoading = false,
+                        serverLoginError = e.localizedMessage ?: "تأیید کد پیامکی ناموفق بود."
+                    )
+                }
+            }
+        }
     }
 
     fun loginToServer(username: String, password: String) {
@@ -336,8 +405,21 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
         if (_uiState.value.settings.voiceReplyEnabled) {
             speakAssistant(greeting, thenListenForCommand = true)
         } else {
-            voiceEngine.playWakeChime()
+            // With voice replies disabled, the wake-word event must still return to standby.
+            // Otherwise SpeechRecognizer remains IDLE after the first "شینا".
+            voiceEngine.startWakeWordStandby()
         }
+    }
+
+    private fun extractNavigationDestination(rawText: String): String? {
+        val normalized = DeviceActionExecutor.normalizePersian(rawText).lowercase()
+        val patterns = listOf(
+            Regex("""(?:می\s*خوام\s*برم|می\s*خواهم\s*برم|می\s*خواهم\s*بروم|برو\s+به|بریم\s+به|مسیریابی(?:\s+کن)?\s+به|مسیر(?:یابی)?\s+به|من\s+را\s+ببر\s+به)\s+(.+)""")
+        )
+        val destination = patterns.firstNotNullOfOrNull { pattern ->
+            pattern.find(normalized)?.groupValues?.getOrNull(1)
+        }?.trim()?.trimEnd('؟', '?', '.', ',', '،', '!')
+        return destination?.takeIf { it.isNotBlank() && it.length <= 160 }
     }
 
     fun submitUserInput(rawText: String, fromVoice: Boolean = false) {
@@ -346,6 +428,30 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
 
         // Local voice controls keep a hands-free session manageable without touching the screen.
         val normalized = DeviceActionExecutor.normalizePersian(trimmed).lowercase()
+
+        // Navigation is a deterministic device action: handle it locally without waiting for AI/network.
+        val navigationDestination = extractNavigationDestination(trimmed)
+        if (navigationDestination != null) {
+            _uiState.update { state ->
+                state.copy(
+                    aiState = AiCallState.Idle,
+                    messages = (state.messages + ChatMessage(isUser = true, text = trimmed)).takeLast(40)
+                )
+            }
+            when (val result = actionExecutor.openNavigation(navigationDestination)) {
+                is DeviceActionResult.Success -> appendAssistantMessage(
+                    result.messageFa, badge = "مسیریابی", speak = fromVoice, listenNext = fromVoice
+                )
+                is DeviceActionResult.Failure -> appendAssistantMessage(
+                    result.messageFa, badge = "مسیریابی", speak = fromVoice, listenNext = fromVoice
+                )
+                is DeviceActionResult.NeedsPermission -> appendAssistantMessage(
+                    result.messageFa, badge = "مسیریابی", speak = fromVoice, listenNext = fromVoice
+                )
+            }
+            return
+        }
+
         if (handlePendingCommandInput(trimmed, normalized)) return
 
         val stopConversationPhrases = listOf(

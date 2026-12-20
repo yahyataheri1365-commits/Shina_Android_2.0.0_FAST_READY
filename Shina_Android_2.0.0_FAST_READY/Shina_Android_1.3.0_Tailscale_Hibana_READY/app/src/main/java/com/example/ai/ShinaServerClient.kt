@@ -51,6 +51,65 @@ class ShinaServerClient(context: Context) {
         }
     }
 
+    suspend fun requestLoginOtp(phone: String): String = withContext(Dispatchers.IO) {
+        val normalizedPhone = normalizePhone(phone)
+        require(normalizedPhone.matches(Regex("^\\+?[0-9]{8,20}$"))) {
+            "شماره موبایل را با کد کشور و بدون فاصله به‌درستی وارد کنید."
+        }
+        val result = requestJson(
+            "POST",
+            "/api/auth/otp/send",
+            JSONObject().put("phone", normalizedPhone),
+            null
+        )
+        result.optString("message").ifBlank { "کد تأیید پیامکی درخواست شد." }
+    }
+
+    suspend fun verifyLoginOtp(phone: String, code: String): String = withContext(Dispatchers.IO) {
+        val normalizedPhone = normalizePhone(phone)
+        val normalizedCode = normalizeDigits(code).filter { it.isDigit() }
+        require(normalizedPhone.matches(Regex("^\\+?[0-9]{8,20}$"))) {
+            "شماره موبایل معتبر نیست."
+        }
+        require(normalizedCode.length in 4..8) { "کد پیامکی باید بین ۴ تا ۸ رقم باشد." }
+
+        val result = requestJson(
+            "POST",
+            "/api/auth/otp/verify",
+            JSONObject().put("phone", normalizedPhone).put("code", normalizedCode),
+            null
+        )
+        val tokenContainer = result.optJSONObject("data")
+            ?: result.optJSONObject("result")
+            ?: result
+        val token = tokenContainer.optString("access_token")
+            .ifBlank { tokenContainer.optString("token") }
+        if (token.isBlank()) {
+            throw IOException("کد تأیید پذیرفته شد، اما توکن ورود در پاسخ سرور وجود ندارد؛ ساختار پاسخ API باید بررسی شود.")
+        }
+
+        tokenStore.save(token)
+        currentChatId = null
+        tokenContainer.optJSONObject("user")?.optString("username")
+            ?.takeIf { it.isNotBlank() }
+            ?: tokenContainer.optString("username").ifBlank { normalizedPhone }
+    }
+
+    private fun normalizeDigits(value: String): String = buildString(value.length) {
+        value.forEach { ch ->
+            append(
+                when (ch) {
+                    in '۰'..'۹' -> ('0'.code + (ch - '۰')).toChar()
+                    in '٠'..'٩' -> ('0'.code + (ch - '٠')).toChar()
+                    else -> ch
+                }
+            )
+        }
+    }
+
+    private fun normalizePhone(value: String): String =
+        normalizeDigits(value).trim().replace(Regex("[\\s()\\-]"), "")
+
     suspend fun login(username: String, password: String): String = withContext(Dispatchers.IO) {
         val cleanUsername = username.trim()
         require(cleanUsername.length in 3..32) { "نام کاربری باید بین ۳ تا ۳۲ نویسه باشد." }
@@ -184,7 +243,7 @@ class ShinaServerClient(context: Context) {
     private class ApiException(val statusCode: Int, message: String) : IOException(message)
 
     companion object {
-        // Private Tailscale Serve address. The phone must be connected to the same tailnet.
+        // Public Tailscale Funnel endpoint; a tailnet connection is not required when Funnel is enabled.
         const val BASE_URL = "https://shina.tail968d27.ts.net"
         private const val CONNECT_TIMEOUT_MS = 8_000
         private const val READ_TIMEOUT_MS = 55_000

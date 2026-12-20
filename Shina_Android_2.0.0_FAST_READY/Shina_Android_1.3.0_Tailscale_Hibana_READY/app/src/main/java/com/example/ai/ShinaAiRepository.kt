@@ -48,6 +48,12 @@ class ShinaAiRepository(context: Context) {
 
     suspend fun hasServerSession(): Boolean = serverClient.hasValidOrCachedSession()
 
+    suspend fun requestLoginOtp(phone: String): String =
+        serverClient.requestLoginOtp(phone)
+
+    suspend fun verifyLoginOtp(phone: String, code: String): String =
+        serverClient.verifyLoginOtp(phone, code)
+
     suspend fun loginToServer(username: String, password: String): String =
         serverClient.login(username, password)
 

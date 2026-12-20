@@ -43,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -265,6 +266,46 @@ fun CommandsSettingsScreen(
                             )
                         }
                     }
+                }
+            }
+
+            // Developer and support contact card
+            val uriHandler = LocalUriHandler.current
+            Card(
+                colors = CardDefaults.cardColors(containerColor = ShinaCardSurface),
+                shape = RoundedCornerShape(22.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
+                    Text(
+                        "درباره شینا و تماس با ما",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        "برنامه‌نویس: یحیی طاهری",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        "تلفن پشتیبانی: 09901556094",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ShinaCyan,
+                        modifier = Modifier.clickable {
+                            uriHandler.openUri("tel:09901556094")
+                        }
+                    )
+                    Text(
+                        "ایمیل: yahyataheri1365@gmail.com",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ShinaCyan,
+                        modifier = Modifier.clickable {
+                            uriHandler.openUri("mailto:yahyataheri1365@gmail.com")
+                        }
+                    )
                 }
             }
 
