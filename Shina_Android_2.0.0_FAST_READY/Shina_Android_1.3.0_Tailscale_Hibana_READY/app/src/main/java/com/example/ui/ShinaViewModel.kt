@@ -90,6 +90,7 @@ data class ShinaUiState(
     ),
     val pendingPermissionAction: PendingPermissionAction? = null,
     val pendingCallConfirmation: PendingCallConfirmation? = null,
+    val pendingCallPermission: Boolean = false,
     val pendingContactChoice: PendingContactChoice? = null,
     val awaitingSmsBody: AwaitingSmsBody? = null,
     val pendingSmsConfirmation: PendingSmsConfirmation? = null,
@@ -775,7 +776,7 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
             ContactTask.CALL -> {
                 _uiState.update { it.copy(pendingCallConfirmation = PendingCallConfirmation(candidate.displayName, candidate.phoneNumber)) }
                 appendAssistantMessage(
-                    "مخاطب «${candidate.displayName}» انتخاب شد. برای باز کردن شماره‌گیر تأیید می‌کنی؟",
+                    "مخاطب «${candidate.displayName}» انتخاب شد. تماس برقرار کنم؟",
                     badge = "تأیید تماس",
                     speak = true,
                     listenNext = true
@@ -801,11 +802,29 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun confirmPendingCall() {
         val pending = _uiState.value.pendingCallConfirmation ?: return
-        _uiState.update { it.copy(pendingCallConfirmation = null) }
-        when (val result = actionExecutor.openDialerConfirmed(pending.phoneNumber)) {
-            is DeviceActionResult.Success -> appendAssistantMessage("شماره‌گیر برای ${pending.displayName} باز شد. برای شروع تماس دکمهٔ تماس را بزن.", badge = "تماس", speak = true)
-            is DeviceActionResult.Failure -> appendAssistantMessage(result.messageFa, badge = "تماس", speak = true)
-            is DeviceActionResult.NeedsPermission -> appendAssistantMessage(result.messageFa, badge = "تماس", speak = true)
+        when (val result = actionExecutor.placeCallConfirmed(pending.phoneNumber)) {
+            is DeviceActionResult.Success -> {
+                _uiState.update { it.copy(pendingCallConfirmation = null, pendingCallPermission = false) }
+                appendAssistantMessage("تماس با ${pending.displayName} برقرار می‌شود.", badge = "تماس", speak = true)
+            }
+            is DeviceActionResult.Failure -> {
+                _uiState.update { it.copy(pendingCallConfirmation = null, pendingCallPermission = false) }
+                appendAssistantMessage(result.messageFa, badge = "تماس", speak = true)
+            }
+            is DeviceActionResult.NeedsPermission -> {
+                _uiState.update { it.copy(pendingCallPermission = true) }
+                appendAssistantMessage(result.messageFa, badge = "مجوز تماس", speak = true)
+            }
+        }
+    }
+
+    fun onCallPermissionResult(granted: Boolean) {
+        _uiState.update { it.copy(pendingCallPermission = false) }
+        if (granted) {
+            confirmPendingCall()
+        } else {
+            _uiState.update { it.copy(pendingCallConfirmation = null) }
+            appendAssistantMessage("مجوز تماس داده نشد؛ تماس برقرار نشد.", badge = "تماس لغو شد", speak = true)
         }
     }
 
