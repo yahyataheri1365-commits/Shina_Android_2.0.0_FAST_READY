@@ -88,16 +88,16 @@ class ShinaAiRepository(context: Context) {
 
     private fun parseLocalDeviceCommand(rawText: String): ShinaParsedResponse? {
         val text = DeviceActionExecutor.normalizePersian(rawText).lowercase()
-            .replace("‌", " ").replace(Regex("\\s+"), " ").trim()
+            .replace("‌", " ").replace(Regex("[،,؛;.!؟?]+"), " ").replace(Regex("\\s+"), " ").trim()
         fun result(action: ShinaIntentAction, target: String? = null, reply: String) =
             ShinaParsedResponse(action, target, reply)
         val hasAny: (List<String>) -> Boolean = { phrases -> phrases.any { text.contains(it) } }
 
-        if (hasAny(listOf("چراغ قوه", "چراغ گوشی", "فلش گوشی", "فلش را", "فلش رو")) &&
+        if (hasAny(listOf("چراغ قوه", "چراغ گوشی", "نور گوشی", "فلش", "چراغ")) &&
             hasAny(listOf("روشن", "فعال", "بزن", "روشنش کن"))) {
             return result(ShinaIntentAction.TORCH_ON, reply = "چراغ‌قوه را روشن می‌کنم.")
         }
-        if (hasAny(listOf("چراغ قوه", "چراغ گوشی", "فلش گوشی", "فلش را", "فلش رو")) &&
+        if (hasAny(listOf("چراغ قوه", "چراغ گوشی", "نور گوشی", "فلش", "چراغ")) &&
             hasAny(listOf("خاموش", "غیرفعال", "قطع"))) {
             return result(ShinaIntentAction.TORCH_OFF, reply = "چراغ‌قوه را خاموش می‌کنم.")
         }
@@ -125,7 +125,9 @@ class ShinaAiRepository(context: Context) {
         if (hasAny(listOf(
                 "پیام ها را بخوان", "پیام ها رو بخون", "پیامها را بخوان", "پیامها رو بخون",
                 "پیامک ها را بخوان", "پیامک ها رو بخون", "پیام های جدید را بخوان",
-                "پیام های جدید رو بخون", "پیام های دریافتی را بخوان", "پیام های دریافتی رو بخون"
+                "پیام های جدید رو بخون", "پیام های دریافتی را بخوان", "پیام های دریافتی رو بخون",
+                "پیام هامو بخون", "پیامک هامو بخون", "پیام های منو بخون", "اس ام اس ها رو بخون",
+                "اس ام اس ها را بخوان", "پیامک های من را بخوان"
             ))) {
             return result(ShinaIntentAction.READ_MESSAGES, reply = "پیام‌های دریافتی را بررسی می‌کنم.")
         }
@@ -144,7 +146,7 @@ class ShinaAiRepository(context: Context) {
             }
         }
 
-        val callRegex = Regex("(?:با|به)\\s+(.+?)\\s+(?:تماس بگیر|تماس بزن|زنگ بزن)")
+        val callRegex = Regex("(?:با|به)\\s+(.+?)\\s+(?:تماس بگیر|تماس بزن|زنگ بزن|تلفن کن)")
         callRegex.find(text)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotBlank() }?.let { contact ->
             return result(ShinaIntentAction.CALL_CONTACT, contact, "برای تماس با $contact آماده می‌شوم.")
         }
