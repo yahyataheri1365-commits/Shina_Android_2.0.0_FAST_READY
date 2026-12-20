@@ -99,7 +99,9 @@ data class ShinaUiState(
     val isServerConnected: Boolean = false,
     val showServerLoginDialog: Boolean = false,
     val serverLoginLoading: Boolean = false,
-    val serverLoginError: String? = null
+    val serverLoginError: String? = null,
+    val serverLoginInfo: String? = null,
+    val serverOtpSent: Boolean = false
 )
 
 class ShinaViewModel(application: Application) : AndroidViewModel(application) {
@@ -196,6 +198,73 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissServerLoginDialog() {
         _uiState.update { it.copy(showServerLoginDialog = false, serverLoginError = null) }
+    }
+
+    fun resetServerOtp() {
+        _uiState.update {
+            it.copy(serverOtpSent = false, serverLoginInfo = null, serverLoginError = null)
+        }
+    }
+
+    fun requestServerOtp(phone: String) {
+        if (_uiState.value.serverLoginLoading) return
+        _uiState.update { it.copy(serverLoginLoading = true, serverLoginError = null, serverLoginInfo = null) }
+        viewModelScope.launch {
+            try {
+                aiRepository.requestLoginOtp(phone)
+                _uiState.update {
+                    it.copy(
+                        serverLoginLoading = false,
+                        serverOtpSent = true,
+                        serverLoginInfo = "درخواست کد تأیید ثبت شد. پیامک را بررسی کنید."
+                    )
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Shina SMS OTP request failed", e)
+                _uiState.update {
+                    it.copy(
+                        serverLoginLoading = false,
+                        serverLoginError = e.localizedMessage ?: "ارسال کد پیامکی ناموفق بود."
+                    )
+                }
+            }
+        }
+    }
+
+    fun verifyServerOtp(phone: String, code: String) {
+        if (_uiState.value.serverLoginLoading) return
+        _uiState.update { it.copy(serverLoginLoading = true, serverLoginError = null, serverLoginInfo = null) }
+        viewModelScope.launch {
+            try {
+                aiRepository.verifyLoginOtp(phone, code)
+                _uiState.update {
+                    it.copy(
+                        serverLoginLoading = false,
+                        isServerConnected = true,
+                        showServerLoginDialog = false,
+                        serverLoginError = null,
+                        serverLoginInfo = null,
+                        serverOtpSent = false,
+                        messages = (it.messages + ChatMessage(
+                            isUser = false,
+                            text = "ورود به حساب شینا موفق بود. اکنون از هوش مصنوعی تنظیم‌شده روی سرور مرکزی استفاده می‌کنم.",
+                            actionBadge = "اتصال آنلاین"
+                        )).takeLast(40)
+                    )
+                }
+                if (_uiState.value.settings.voiceReplyEnabled) {
+                    speakAssistant("ورود به شینا موفق بود. بفرمایید.")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Shina SMS OTP verification failed", e)
+                _uiState.update {
+                    it.copy(
+                        serverLoginLoading = false,
+                        serverLoginError = e.localizedMessage ?: "تأیید کد پیامکی ناموفق بود."
+                    )
+                }
+            }
+        }
     }
 
     fun loginToServer(username: String, password: String) {
