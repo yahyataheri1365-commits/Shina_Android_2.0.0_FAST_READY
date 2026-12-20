@@ -12,6 +12,7 @@ enum class ShinaIntentAction {
     STOP_MUSIC,
     CALL_CONTACT,
     SEND_MESSAGE,
+    READ_MESSAGES,
     OPEN_APP,
     TORCH_ON,
     TORCH_OFF,
@@ -119,6 +120,14 @@ class ShinaAiRepository(context: Context) {
             }
             val query = queryText.replace(Regex("\\s+"), " ").trim().takeIf { it.length >= 2 }
             return result(ShinaIntentAction.PLAY_MUSIC, query, if (query == null) "چه خواننده یا آهنگی دوست داری؟" else "درخواست پخش موسیقی را آماده می‌کنم.")
+        }
+
+        if (hasAny(listOf(
+                "پیام ها را بخوان", "پیام ها رو بخون", "پیامها را بخوان", "پیامها رو بخون",
+                "پیامک ها را بخوان", "پیامک ها رو بخون", "پیام های جدید را بخوان",
+                "پیام های جدید رو بخون", "پیام های دریافتی را بخوان", "پیام های دریافتی رو بخون"
+            ))) {
+            return result(ShinaIntentAction.READ_MESSAGES, reply = "پیام‌های دریافتی را بررسی می‌کنم.")
         }
 
         val smsRegex = Regex("(?:به|برای)\\s+(.+?)\\s+(?:پیام بده|پیام بفرست|پیامک بفرست|پیامک ارسال کن)(?:\\s+(?:و بگو|بگو|با متن)?\\s*(.+))?$" )
