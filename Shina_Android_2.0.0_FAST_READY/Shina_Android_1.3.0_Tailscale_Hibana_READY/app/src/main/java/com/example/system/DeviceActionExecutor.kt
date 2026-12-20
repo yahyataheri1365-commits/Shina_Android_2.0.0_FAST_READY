@@ -9,6 +9,7 @@ import android.hardware.camera2.CameraManager
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
+import android.media.MediaPlayer
 import android.media.AudioTrack
 import android.net.Uri
 import android.os.Build
@@ -60,6 +61,9 @@ class DeviceActionExecutor(private val context: Context) {
     val isBuiltInMusicPlaying: StateFlow<Boolean> = _isBuiltInMusicPlaying.asStateFlow()
 
     private var musicJob: Job? = null
+    private var localMusicPlayer: MediaPlayer? = null
+    private var localMusicUris: List<Uri> = emptyList()
+    private var localMusicIndex: Int = 0
     private var torchCameraId: String? = findTorchCameraId()
 
     private val torchCallback = object : CameraManager.TorchCallback() {
@@ -124,63 +128,116 @@ class DeviceActionExecutor(private val context: Context) {
     }
 
     fun playMusic(query: String? = null): DeviceActionResult {
-        // 1. If a specific external music player (Spotify, YouTube Music, system music) is available, try launching it
-        val pm = context.packageManager
-        if (!query.isNullOrBlank()) {
-            val searchIntent = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).apply {
-                putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
-                putExtra("query", query)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            if (searchIntent.resolveActivity(pm) != null) {
-                return try {
-                    context.startActivity(searchIntent)
-                    DeviceActionResult.Success("در حال پخش موزیک «$query»...")
-                } catch (e: Exception) {
-                    Log.w(TAG, "Search music launch failed, trying fallback", e)
-                    playMusicFallback()
+        val audioPermission = if (Build.VERSION.SDK_INT >= 33) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+        if (ContextCompat.checkSelfPermission(context, audioPermission) != PackageManager.PERMISSION_GRANTED) {
+            return DeviceActionResult.NeedsPermission(
+                audioPermission,
+                "برای پخش موسیقی‌های ذخیره‌شده در گوشی، اجازهٔ دسترسی به فایل‌های صوتی لازم است."
+            )
+        }
+
+        val tracks = findLocalMusic(query)
+        if (tracks.isEmpty()) {
+            return DeviceActionResult.Failure(
+                if (query.isNullOrBlank()) {
+                    "در حافظهٔ گوشی آهنگ قابل پخشی پیدا نکردم. ابتدا فایل موسیقی ذخیره کن."
+                } else {
+                    "آهنگ «$query» در فایل‌های موسیقی گوشی پیدا نشد."
+                }
+            )
+        }
+
+        musicJob?.cancel()
+        localMusicUris = tracks
+        localMusicIndex = 0
+        prepareLocalMusicTrack(localMusicIndex)
+        return DeviceActionResult.Success(
+            if (query.isNullOrBlank()) "پخش موسیقی‌های ذخیره‌شده در گوشی آغاز می‌شود."
+            else "آهنگ «$query» از حافظهٔ گوشی پخش می‌شود."
+        )
+    }
+
+    private fun findLocalMusic(query: String?): List<Uri> {
+        val projection = arrayOf(
+            MediaStore.Audio.Media._ID,
+            MediaStore.Audio.Media.TITLE,
+            MediaStore.Audio.Media.ARTIST
+        )
+        val found = mutableListOf<Uri>()
+        val normalizedQuery = query?.let { normalizePersian(it).lowercase().trim() }?.takeIf { it.isNotBlank() }
+        val cursor = context.contentResolver.query(
+            MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
+            projection,
+            "${MediaStore.Audio.Media.IS_MUSIC} != 0",
+            null,
+            "${MediaStore.Audio.Media.TITLE} COLLATE NOCASE ASC"
+        ) ?: return emptyList()
+
+        cursor.use {
+            val idIndex = it.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+            val titleIndex = it.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+            val artistIndex = it.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+            while (it.moveToNext() && found.size < 100) {
+                val title = it.getString(titleIndex).orEmpty()
+                val artist = it.getString(artistIndex).orEmpty()
+                if (normalizedQuery == null ||
+                    normalizePersian("$title $artist").lowercase().contains(normalizedQuery)
+                ) {
+                    val id = it.getLong(idIndex)
+                    found += Uri.withAppendedPath(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id.toString())
                 }
             }
         }
+        return found
+    }
 
-        // 2. Try dispatching system media PLAY key if audio session already active
-        if (audioManager.isMusicActive) {
-            return DeviceActionResult.Success("موزیک در حال پخش است.")
+    private fun prepareLocalMusicTrack(index: Int) {
+        if (localMusicUris.isEmpty()) {
+            _isBuiltInMusicPlaying.value = false
+            return
         }
-
-        // 3. Try launching installed music apps
-        val musicPackages = listOf(
-            "com.spotify.music",
-            "com.google.android.apps.youtube.music"
-        )
-        for (pkg in musicPackages) {
-            val launchIntent = pm.getLaunchIntentForPackage(pkg)
-            if (launchIntent != null) {
-                launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                context.startActivity(launchIntent)
-                dispatchPlayKey()
-                return DeviceActionResult.Success("پخش‌کننده موزیک باز شد.")
+        runCatching { localMusicPlayer?.release() }
+        localMusicPlayer = null
+        val uri = localMusicUris[index.coerceIn(localMusicUris.indices)]
+        try {
+            val player = MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build()
+                )
+                setDataSource(context, uri)
+                setOnPreparedListener { prepared ->
+                    prepared.start()
+                    _isBuiltInMusicPlaying.value = true
+                }
+                setOnCompletionListener {
+                    if (localMusicUris.isNotEmpty()) {
+                        localMusicIndex = (localMusicIndex + 1) % localMusicUris.size
+                        prepareLocalMusicTrack(localMusicIndex)
+                    }
+                }
+                setOnErrorListener { failed, _, _ ->
+                    runCatching { failed.release() }
+                    if (localMusicPlayer === failed) localMusicPlayer = null
+                    _isBuiltInMusicPlaying.value = false
+                    true
+                }
             }
+            localMusicPlayer = player
+            _isBuiltInMusicPlaying.value = false
+            player.prepareAsync()
+        } catch (e: Exception) {
+            Log.e(TAG, "Unable to prepare local music track", e)
+            runCatching { localMusicPlayer?.release() }
+            localMusicPlayer = null
+            _isBuiltInMusicPlaying.value = false
         }
-
-        val categoryMusicIntent = Intent.makeMainSelectorActivity(
-            Intent.ACTION_MAIN,
-            Intent.CATEGORY_APP_MUSIC
-        ).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        if (categoryMusicIntent.resolveActivity(pm) != null) {
-            return try {
-                context.startActivity(categoryMusicIntent)
-                dispatchPlayKey()
-                DeviceActionResult.Success("پخش‌کننده موزیک باز شد و پخش آغاز می‌شود.")
-            } catch (e: Exception) {
-                Log.w(TAG, "CATEGORY_APP_MUSIC failed", e)
-                playMusicFallback()
-            }
-        }
-
-        return playMusicFallback()
     }
 
     private fun dispatchPlayKey() {
@@ -277,6 +334,11 @@ class DeviceActionExecutor(private val context: Context) {
     fun stopBuiltInMusic(): DeviceActionResult {
         musicJob?.cancel()
         musicJob = null
+        runCatching { localMusicPlayer?.stop() }
+        runCatching { localMusicPlayer?.release() }
+        localMusicPlayer = null
+        localMusicUris = emptyList()
+        localMusicIndex = 0
         _isBuiltInMusicPlaying.value = false
         try {
             val pauseEvent = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PAUSE)
@@ -375,17 +437,23 @@ class DeviceActionExecutor(private val context: Context) {
         }
     }
 
-    /** Opens the system dialer only after the user confirms the selected contact. */
-    fun openDialerConfirmed(phoneNumber: String): DeviceActionResult {
+    /** Places the call only after a spoken confirmation and the Android CALL_PHONE grant. */
+    fun placeCallConfirmed(phoneNumber: String): DeviceActionResult {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+            return DeviceActionResult.NeedsPermission(
+                Manifest.permission.CALL_PHONE,
+                "برای تماس مستقیم بدون لمس صفحه، اجازهٔ تماس تلفنی لازم است."
+            )
+        }
         return try {
-            val dialIntent = Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", phoneNumber, null)).apply {
+            val callIntent = Intent(Intent.ACTION_CALL, Uri.fromParts("tel", phoneNumber, null)).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(dialIntent)
-            DeviceActionResult.Success("شماره‌گیر باز شد؛ برای شروع تماس، دکمهٔ تماس گوشی را بزنید.")
+            context.startActivity(callIntent)
+            DeviceActionResult.Success("تماس با شمارهٔ انتخاب‌شده برقرار می‌شود.")
         } catch (e: Exception) {
-            Log.e(TAG, "Error launching confirmed dialer", e)
-            DeviceActionResult.Failure("امکان باز کردن شماره‌گیر گوشی وجود ندارد.")
+            Log.e(TAG, "Error placing confirmed call", e)
+            DeviceActionResult.Failure("برقراری تماس مستقیم ممکن نشد؛ مجوز تماس و سیم‌کارت را بررسی کن.")
         }
     }
 
@@ -405,6 +473,29 @@ class DeviceActionExecutor(private val context: Context) {
             DeviceActionResult.Failure("برنامهٔ پیامک گوشی در دسترس نیست.")
         }
     }
+
+    fun openNavigation(destination: String): DeviceActionResult {
+            val cleanDestination = destination.trim()
+            if (cleanDestination.isBlank()) {
+                return DeviceActionResult.Failure("مقصد مسیریابی مشخص نیست.")
+            }
+            return try {
+                val encodedDestination = Uri.encode(cleanDestination)
+                val intent = Intent(
+                    Intent.ACTION_VIEW,
+                    Uri.parse("geo:0,0?q=$encodedDestination")
+                ).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+                DeviceActionResult.Success(
+                    "مقصد «$cleanDestination» در برنامه نقشه باز شد. برای محاسبه مسیر، موقعیت مکانی را در نقشه فعال کنید."
+                )
+            } catch (e: Exception) {
+                Log.e(TAG, "Unable to open navigation destination", e)
+                DeviceActionResult.Failure("برنامه نقشه سازگار پیدا نشد یا امکان باز کردن مقصد وجود ندارد.")
+            }
+        }
 
     fun openApp(appName: String): DeviceActionResult {
         val norm = normalizePersian(appName).lowercase()

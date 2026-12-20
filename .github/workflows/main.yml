@@ -4,6 +4,10 @@ on:
   push:
     branches:
       - main
+      - 'feature/**'
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
@@ -60,6 +64,10 @@ jobs:
 
       - name: Make Gradle wrapper executable
         run: chmod +x "$PROJECT_DIR/gradlew"
+
+      - name: Run Shina unit tests
+        run: >-
+          "$PROJECT_DIR/gradlew" --project-dir "$PROJECT_DIR" --no-daemon --stacktrace :app:testDebugUnitTest
 
       - name: Build Shina Android 2.0.0 Debug APK
         run: >-

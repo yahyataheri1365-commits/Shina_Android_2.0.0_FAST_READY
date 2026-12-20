@@ -42,7 +42,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -83,8 +82,8 @@ fun ShinaRootApp(
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    var serverUsername by remember { mutableStateOf("") }
-    var serverPassword by remember { mutableStateOf("") }
+    var serverPhone by remember { mutableStateOf("") }
+    var serverOtpCode by remember { mutableStateOf("") }
 
     var hasMicPermission by remember {
         mutableStateOf(
@@ -156,6 +155,18 @@ fun ShinaRootApp(
         viewModel.onContactsPermissionResult(granted)
     }
 
+    val callPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        viewModel.onCallPermissionResult(granted)
+    }
+
+    val musicPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        viewModel.onMusicPermissionResult(granted)
+    }
+
     // Request mic wake-word standby automatically if mic permission already granted
     LaunchedEffect(hasMicPermission) {
         if (hasMicPermission) {
@@ -172,6 +183,23 @@ fun ShinaRootApp(
         val pending = uiState.pendingPermissionAction
         if (pending != null) {
             contactsPermissionLauncher.launch(pending.permission)
+        }
+    }
+
+    LaunchedEffect(uiState.pendingCallPermission) {
+        if (uiState.pendingCallPermission) {
+            callPermissionLauncher.launch(Manifest.permission.CALL_PHONE)
+        }
+    }
+
+    LaunchedEffect(uiState.pendingMusicPermission) {
+        if (uiState.pendingMusicPermission) {
+            val permission = if (Build.VERSION.SDK_INT >= 33) {
+                Manifest.permission.READ_MEDIA_AUDIO
+            } else {
+                Manifest.permission.READ_EXTERNAL_STORAGE
+            }
+            musicPermissionLauncher.launch(permission)
         }
     }
 
@@ -354,28 +382,42 @@ fun ShinaRootApp(
         AlertDialog(
             onDismissRequest = {
                 viewModel.dismissServerLoginDialog()
-                serverPassword = ""
+                serverOtpCode = ""
+                viewModel.resetServerOtp()
             },
-            title = { Text("ورود امن به شینای آنلاین") },
+            title = { Text("ورود پیامکی به شینای آنلاین") },
             text = {
                 androidx.compose.foundation.layout.Column {
-                    Text("برای استفاده از Hibana و سرویس‌های تنظیم‌شده روی سرور، با همان حساب نسخهٔ وب شینا وارد شوید. ابتدا Tailscale گوشی باید متصل باشد.")
-                    Text("سرور خصوصی: shina.tail968d27.ts.net", style = MaterialTheme.typography.labelSmall)
+                    Text("شماره‌ای را وارد کنید که قبلاً به حساب شینای موردنظر متصل شده است. اپ ثبت‌نام جداگانه انجام نمی‌دهد. برای اتصال به سرور خصوصی، Tailscale گوشی باید متصل باشد.")
+                    Text("سرور: shina.tail968d27.ts.net", style = MaterialTheme.typography.labelSmall)
                     OutlinedTextField(
-                        value = serverUsername,
-                        onValueChange = { serverUsername = it },
-                        label = { Text("نام کاربری شینا") },
+                        value = serverPhone,
+                        onValueChange = { serverPhone = it },
+                        label = { Text("شماره موبایل متصل به حساب شینا") },
+                        placeholder = { Text("0912...") },
                         singleLine = true,
                         enabled = !uiState.serverLoginLoading
                     )
-                    OutlinedTextField(
-                        value = serverPassword,
-                        onValueChange = { serverPassword = it },
-                        label = { Text("رمز عبور شینا") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        enabled = !uiState.serverLoginLoading
-                    )
+                    if (uiState.serverOtpSent) {
+                        OutlinedTextField(
+                            value = serverOtpCode,
+                            onValueChange = { serverOtpCode = it.filter { ch -> ch.isDigit() || ch in '۰'..'۹' || ch in '٠'..'٩' }.take(8) },
+                            label = { Text("کد تأیید پیامکی") },
+                            singleLine = true,
+                            enabled = !uiState.serverLoginLoading
+                        )
+                        TextButton(
+                            enabled = !uiState.serverLoginLoading,
+                            onClick = { viewModel.requestServerOtp(serverPhone) }
+                        ) { Text("ارسال دوبارهٔ کد") }
+                    }
+                    if (!uiState.serverLoginInfo.isNullOrBlank()) {
+                        Text(
+                            text = uiState.serverLoginInfo.orEmpty(),
+                            color = ShinaCyan,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                     if (!uiState.serverLoginError.isNullOrBlank()) {
                         Text(
                             text = uiState.serverLoginError.orEmpty(),
@@ -387,11 +429,18 @@ fun ShinaRootApp(
             },
             confirmButton = {
                 Button(
-                    enabled = !uiState.serverLoginLoading && serverUsername.isNotBlank() && serverPassword.isNotBlank(),
-                    onClick = { viewModel.loginToServer(serverUsername.trim(), serverPassword) }
+                    enabled = !uiState.serverLoginLoading && if (uiState.serverOtpSent) {
+                        serverOtpCode.length in 4..8
+                    } else {
+                        serverPhone.trim().length >= 8
+                    },
+                    onClick = {
+                        if (uiState.serverOtpSent) viewModel.verifyServerOtp(serverPhone, serverOtpCode)
+                        else viewModel.requestServerOtp(serverPhone)
+                    }
                 ) {
                     if (uiState.serverLoginLoading) CircularProgressIndicator()
-                    else Text("ورود و اتصال")
+                    else Text(if (uiState.serverOtpSent) "تأیید کد و ورود" else "ارسال کد پیامکی")
                 }
             },
             dismissButton = {
@@ -399,7 +448,8 @@ fun ShinaRootApp(
                     enabled = !uiState.serverLoginLoading,
                     onClick = {
                         viewModel.dismissServerLoginDialog()
-                        serverPassword = ""
+                        serverOtpCode = ""
+                        viewModel.resetServerOtp()
                     }
                 ) { Text("فعلاً استفادهٔ آفلاین") }
             }

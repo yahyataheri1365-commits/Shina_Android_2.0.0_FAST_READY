@@ -24,6 +24,8 @@ import com.example.system.ListeningMode
 import com.example.system.PersianVoiceEngine
 import com.example.system.ShinaWakeWordForegroundService
 import com.example.system.VoiceEvent
+import com.example.system.SmsNotificationAccess
+import com.example.system.SmsNotificationStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -88,6 +90,9 @@ data class ShinaUiState(
     ),
     val pendingPermissionAction: PendingPermissionAction? = null,
     val pendingCallConfirmation: PendingCallConfirmation? = null,
+    val pendingCallPermission: Boolean = false,
+    val pendingMusicPermission: Boolean = false,
+    val pendingMusicQuery: String? = null,
     val pendingContactChoice: PendingContactChoice? = null,
     val awaitingSmsBody: AwaitingSmsBody? = null,
     val pendingSmsConfirmation: PendingSmsConfirmation? = null,
@@ -99,7 +104,9 @@ data class ShinaUiState(
     val isServerConnected: Boolean = false,
     val showServerLoginDialog: Boolean = false,
     val serverLoginLoading: Boolean = false,
-    val serverLoginError: String? = null
+    val serverLoginError: String? = null,
+    val serverLoginInfo: String? = null,
+    val serverOtpSent: Boolean = false
 )
 
 class ShinaViewModel(application: Application) : AndroidViewModel(application) {
@@ -122,6 +129,17 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val connected = runCatching { aiRepository.hasServerSession() }.getOrDefault(false)
             _uiState.update { it.copy(isServerConnected = connected, showServerLoginDialog = !connected) }
+            if (connected) {
+                val restored = runCatching { aiRepository.restoreMostRecentConversation() }
+                    .onFailure { Log.w(TAG, "Could not restore Shina history at startup", it) }
+                    .getOrNull()
+                val history = restored?.messages.orEmpty().map { message ->
+                    ChatMessage(isUser = message.role == "user", text = message.content)
+                }
+                if (history.isNotEmpty()) {
+                    _uiState.update { it.copy(messages = history.takeLast(40)) }
+                }
+            }
         }
     }
 
@@ -198,30 +216,97 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(showServerLoginDialog = false, serverLoginError = null) }
     }
 
-    fun loginToServer(username: String, password: String) {
+    fun resetServerOtp() {
+        _uiState.update {
+            it.copy(serverOtpSent = false, serverLoginInfo = null, serverLoginError = null)
+        }
+    }
+
+    fun requestServerOtp(phone: String) {
         if (_uiState.value.serverLoginLoading) return
-        _uiState.update { it.copy(serverLoginLoading = true, serverLoginError = null) }
+        _uiState.update { it.copy(serverLoginLoading = true, serverLoginError = null, serverLoginInfo = null) }
         viewModelScope.launch {
             try {
-                aiRepository.loginToServer(username, password)
+                aiRepository.requestLoginOtp(phone)
                 _uiState.update {
                     it.copy(
                         serverLoginLoading = false,
-                        isServerConnected = true,
-                        showServerLoginDialog = false,
-                        serverLoginError = null,
-                        messages = (it.messages + ChatMessage(
-                            isUser = false,
-                            text = "اتصال امن به سرور شینا برقرار شد. اکنون از هوش مصنوعی تنظیم‌شده روی سرور استفاده می‌کنم.",
-                            actionBadge = "اتصال آنلاین"
-                        )).takeLast(40)
+                        serverOtpSent = true,
+                        serverLoginInfo = "کد تأیید برای شمارهٔ واردشده درخواست شد. پیامک را بررسی کنید."
                     )
                 }
-                if (_uiState.value.settings.voiceReplyEnabled) {
-                    speakAssistant("اتصال به سرور شینا موفق بود. بفرمایید.")
-                }
             } catch (e: Exception) {
-                Log.e(TAG, "Shina server login failed", e)
+                Log.e(TAG, "Shina SMS OTP request failed", e)
+                _uiState.update {
+                    it.copy(
+                        serverLoginLoading = false,
+                        serverLoginError = e.localizedMessage ?: "ارسال کد پیامکی ناموفق بود."
+                    )
+                }
+            }
+        }
+    }
+
+    fun verifyServerOtp(phone: String, code: String) {
+        if (_uiState.value.serverLoginLoading) return
+        _uiState.update { it.copy(serverLoginLoading = true, serverLoginError = null, serverLoginInfo = null) }
+        viewModelScope.launch {
+            try {
+                aiRepository.verifyLoginOtp(phone, code)
+                completeServerLogin()
+            } catch (e: Exception) {
+                Log.e(TAG, "Shina SMS OTP verification failed", e)
+                _uiState.update {
+                    it.copy(
+                        serverLoginLoading = false,
+                        serverLoginError = e.localizedMessage ?: "تأیید کد پیامکی ناموفق بود."
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun completeServerLogin() {
+        val restoredMessages = runCatching {
+            aiRepository.restoreMostRecentConversation()?.messages.orEmpty().map { message ->
+                ChatMessage(
+                    isUser = message.role == "user",
+                    text = message.content
+                )
+            }
+        }.onFailure { Log.w(TAG, "Could not restore server conversation history", it) }
+            .getOrDefault(emptyList())
+
+        _uiState.update {
+            val startingMessages = restoredMessages.takeLast(36).ifEmpty { it.messages }
+            it.copy(
+                serverLoginLoading = false,
+                isServerConnected = true,
+                showServerLoginDialog = false,
+                serverLoginError = null,
+                serverLoginInfo = null,
+                serverOtpSent = false,
+                messages = (startingMessages + ChatMessage(
+                    isUser = false,
+                    text = "ورود به حساب شینا موفق بود. اکنون از هوش مصنوعی تنظیم‌شده روی سرور مرکزی استفاده می‌کنم.",
+                    actionBadge = "اتصال آنلاین"
+                )).takeLast(40)
+            )
+        }
+        if (_uiState.value.settings.voiceReplyEnabled) {
+            speakAssistant("ورود به شینا موفق بود. بفرمایید.")
+        }
+    }
+
+    fun loginToServer(username: String, password: String) {
+        if (_uiState.value.serverLoginLoading) return
+        _uiState.update { it.copy(serverLoginLoading = true, serverLoginError = null, serverLoginInfo = null) }
+        viewModelScope.launch {
+            try {
+                aiRepository.loginToServer(username, password)
+                completeServerLogin()
+            } catch (e: Exception) {
+                Log.e(TAG, "Shina server password login failed", e)
                 _uiState.update {
                     it.copy(serverLoginLoading = false, serverLoginError = e.localizedMessage ?: "ورود به سرور شینا ناموفق بود.")
                 }
@@ -340,12 +425,46 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun extractNavigationDestination(rawText: String): String? {
+            val normalized = DeviceActionExecutor.normalizePersian(rawText).lowercase()
+            val patterns = listOf(
+                Regex("""(?:می\s*خوام\s*برم|می\s*خواهم\s*برم|می\s*خواهم\s*بروم|برو\s+به|بریم\s+به|مسیریابی(?:\s+کن)?\s+به|مسیر(?:یابی)?\s+به|من\s+را\s+ببر\s+به)\s+(.+)""")
+            )
+            val destination = patterns.firstNotNullOfOrNull { pattern ->
+                pattern.find(normalized)?.groupValues?.getOrNull(1)
+            }?.trim()?.trimEnd('؟', '?', '.', ',', '،', '!')
+            return destination?.takeIf { it.isNotBlank() && it.length <= 160 }
+        }
+
     fun submitUserInput(rawText: String, fromVoice: Boolean = false) {
         val trimmed = rawText.trim()
         if (trimmed.isEmpty()) return
 
         // Local voice controls keep a hands-free session manageable without touching the screen.
         val normalized = DeviceActionExecutor.normalizePersian(trimmed).lowercase()
+
+        // Navigation is handled locally before any AI/network request.
+        val navigationDestination = extractNavigationDestination(trimmed)
+        if (navigationDestination != null) {
+            _uiState.update { state ->
+                state.copy(
+                    aiState = AiCallState.Idle,
+                    messages = (state.messages + ChatMessage(isUser = true, text = trimmed)).takeLast(40)
+                )
+            }
+            when (val result = actionExecutor.openNavigation(navigationDestination)) {
+                is DeviceActionResult.Success -> appendAssistantMessage(
+                    result.messageFa, badge = "مسیریابی", speak = fromVoice, listenNext = fromVoice
+                )
+                is DeviceActionResult.Failure -> appendAssistantMessage(
+                    result.messageFa, badge = "مسیریابی", speak = fromVoice, listenNext = fromVoice
+                )
+                is DeviceActionResult.NeedsPermission -> appendAssistantMessage(
+                    result.messageFa, badge = "مسیریابی", speak = fromVoice, listenNext = fromVoice
+                )
+            }
+            return
+        }
         if (handlePendingCommandInput(trimmed, normalized)) return
 
         val stopConversationPhrases = listOf(
@@ -431,19 +550,7 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
                 appendAssistantMessage(reply, badge = "بیدارباش", speak = true, listenNext = true)
             }
             ShinaIntentAction.PLAY_MUSIC -> {
-                if (target.isNullOrBlank()) {
-                    _uiState.update { it.copy(awaitingMusicQuery = true) }
-                    appendAssistantMessage("چه خواننده یا آهنگی دوست داری؟", badge = "موسیقی", speak = true, listenNext = true)
-                } else {
-                    when (val result = actionExecutor.playMusic(target)) {
-                        is DeviceActionResult.Success ->
-                            appendAssistantMessage(aiReplyFa.ifBlank { result.messageFa }, badge = "موزیک", speak = true)
-                        is DeviceActionResult.Failure ->
-                            appendAssistantMessage(result.messageFa, badge = "خطا", speak = true)
-                        is DeviceActionResult.NeedsPermission ->
-                            appendAssistantMessage(result.messageFa, speak = true)
-                    }
-                }
+                handleMusicResult(actionExecutor.playMusic(target), target, aiReplyFa)
             }
             ShinaIntentAction.STOP_MUSIC -> {
                 val res = actionExecutor.stopBuiltInMusic()
@@ -464,6 +571,36 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
                     appendAssistantMessage("نام مخاطب پیام را بگو.", badge = "پیامک", speak = true, listenNext = true)
                 } else {
                     prepareContactAction(contactName, ContactTask.SMS, content)
+                }
+            }
+            ShinaIntentAction.READ_MESSAGES -> {
+                val appContext = getApplication<Application>()
+                if (!SmsNotificationAccess.isEnabled(appContext)) {
+                    appendAssistantMessage(
+                        "برای خواندن پیام‌ها، یک‌بار دسترسی اعلان‌های شینا را در صفحه‌ای که باز می‌شود فعال کن؛ سپس دوباره بگو پیام‌ها را بخوان.",
+                        badge = "دسترسی پیام‌ها",
+                        speak = true
+                    )
+                    SmsNotificationAccess.openSettings(appContext)
+                } else {
+                    val recentMessages = SmsNotificationStore.consumeRecent()
+                    if (recentMessages.isEmpty()) {
+                        appendAssistantMessage(
+                            "پیام تازه‌ای در اعلان‌های پیامک پیدا نکردم. اگر پیام جدیدی آمده، اعلان برنامهٔ پیامک باید فعال باشد.",
+                            badge = "پیام‌ها",
+                            speak = true
+                        )
+                    } else {
+                        val spokenMessages = recentMessages.joinToString(separator = ". ") { message ->
+                            "پیام از ${message.sender}: ${message.body}"
+                        }
+                        appendAssistantMessage(
+                            spokenMessages,
+                            badge = "خواندن پیام‌ها",
+                            speak = true,
+                            listenNext = true
+                        )
+                    }
                 }
             }
             ShinaIntentAction.OPEN_APP -> {
@@ -612,11 +749,7 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
 
         if (_uiState.value.awaitingMusicQuery) {
             _uiState.update { it.copy(awaitingMusicQuery = false, messages = (it.messages + ChatMessage(isUser = true, text = trimmed)).takeLast(40)) }
-            when (val result = actionExecutor.playMusic(trimmed)) {
-                is DeviceActionResult.Success -> appendAssistantMessage(result.messageFa, badge = "موسیقی", speak = true)
-                is DeviceActionResult.Failure -> appendAssistantMessage(result.messageFa, badge = "موسیقی", speak = true)
-                is DeviceActionResult.NeedsPermission -> appendAssistantMessage(result.messageFa, speak = true)
-            }
+            handleMusicResult(actionExecutor.playMusic(trimmed), trimmed)
             return true
         }
         return false
@@ -629,7 +762,7 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
             ContactTask.CALL -> {
                 _uiState.update { it.copy(pendingCallConfirmation = PendingCallConfirmation(candidate.displayName, candidate.phoneNumber)) }
                 appendAssistantMessage(
-                    "مخاطب «${candidate.displayName}» انتخاب شد. برای باز کردن شماره‌گیر تأیید می‌کنی؟",
+                    "مخاطب «${candidate.displayName}» انتخاب شد. تماس برقرار کنم؟",
                     badge = "تأیید تماس",
                     speak = true,
                     listenNext = true
@@ -655,11 +788,29 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun confirmPendingCall() {
         val pending = _uiState.value.pendingCallConfirmation ?: return
-        _uiState.update { it.copy(pendingCallConfirmation = null) }
-        when (val result = actionExecutor.openDialerConfirmed(pending.phoneNumber)) {
-            is DeviceActionResult.Success -> appendAssistantMessage("شماره‌گیر برای ${pending.displayName} باز شد. برای شروع تماس دکمهٔ تماس را بزن.", badge = "تماس", speak = true)
-            is DeviceActionResult.Failure -> appendAssistantMessage(result.messageFa, badge = "تماس", speak = true)
-            is DeviceActionResult.NeedsPermission -> appendAssistantMessage(result.messageFa, badge = "تماس", speak = true)
+        when (val result = actionExecutor.placeCallConfirmed(pending.phoneNumber)) {
+            is DeviceActionResult.Success -> {
+                _uiState.update { it.copy(pendingCallConfirmation = null, pendingCallPermission = false) }
+                appendAssistantMessage("تماس با ${pending.displayName} برقرار می‌شود.", badge = "تماس", speak = true)
+            }
+            is DeviceActionResult.Failure -> {
+                _uiState.update { it.copy(pendingCallConfirmation = null, pendingCallPermission = false) }
+                appendAssistantMessage(result.messageFa, badge = "تماس", speak = true)
+            }
+            is DeviceActionResult.NeedsPermission -> {
+                _uiState.update { it.copy(pendingCallPermission = true) }
+                appendAssistantMessage(result.messageFa, badge = "مجوز تماس", speak = true)
+            }
+        }
+    }
+
+    fun onCallPermissionResult(granted: Boolean) {
+        _uiState.update { it.copy(pendingCallPermission = false) }
+        if (granted) {
+            confirmPendingCall()
+        } else {
+            _uiState.update { it.copy(pendingCallConfirmation = null) }
+            appendAssistantMessage("مجوز تماس داده نشد؛ تماس برقرار نشد.", badge = "تماس لغو شد", speak = true)
         }
     }
 
@@ -718,13 +869,30 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
                 appendAssistantMessage(res.messageFa, badge = "موزیک", speak = true)
             }
         } else {
-            val res = actionExecutor.playMusic()
-            val msg = when (res) {
-                is DeviceActionResult.Success -> res.messageFa
-                is DeviceActionResult.Failure -> res.messageFa
-                is DeviceActionResult.NeedsPermission -> res.messageFa
+            handleMusicResult(actionExecutor.playMusic(), null)
+        }
+    }
+
+    private fun handleMusicResult(result: DeviceActionResult, query: String?, fallbackReply: String = "") {
+        when (result) {
+            is DeviceActionResult.Success -> appendAssistantMessage(
+                fallbackReply.ifBlank { result.messageFa }, badge = "موسیقی آفلاین", speak = true
+            )
+            is DeviceActionResult.Failure -> appendAssistantMessage(result.messageFa, badge = "موسیقی", speak = true)
+            is DeviceActionResult.NeedsPermission -> {
+                _uiState.update { it.copy(pendingMusicPermission = true, pendingMusicQuery = query) }
+                appendAssistantMessage(result.messageFa, badge = "مجوز موسیقی", speak = true)
             }
-            appendAssistantMessage(msg, badge = "موزیک", speak = true)
+        }
+    }
+
+    fun onMusicPermissionResult(granted: Boolean) {
+        val query = _uiState.value.pendingMusicQuery
+        _uiState.update { it.copy(pendingMusicPermission = false, pendingMusicQuery = null) }
+        if (granted) {
+            handleMusicResult(actionExecutor.playMusic(query), query)
+        } else {
+            appendAssistantMessage("دسترسی فایل‌های موسیقی داده نشد؛ پخش آفلاین انجام نشد.", badge = "موسیقی", speak = true)
         }
     }
 

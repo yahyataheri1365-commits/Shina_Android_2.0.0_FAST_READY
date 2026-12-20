@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Bundle
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.speech.RecognitionListener
@@ -336,7 +337,7 @@ class PersianVoiceEngine(private val context: Context) {
         ) == PackageManager.PERMISSION_GRANTED
     }
 
-    private fun startRecognitionInternal(mode: ListeningMode) {
+    private fun startRecognitionInternal(mode: ListeningMode, forceOnline: Boolean = false) {
         mainHandler.post {
             if (!SpeechRecognizer.isRecognitionAvailable(context)) {
                 _listeningMode.value = ListeningMode.IDLE
@@ -350,8 +351,16 @@ class PersianVoiceEngine(private val context: Context) {
 
             try {
                 speechRecognizer?.destroy()
-                speechRecognizer = SpeechRecognizer.createSpeechRecognizer(context).apply {
-                    setRecognitionListener(createListener(mode))
+                val useOnDevice = !forceOnline &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                    SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+                val recognizer = if (useOnDevice) {
+                    SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+                } else {
+                    SpeechRecognizer.createSpeechRecognizer(context)
+                }
+                speechRecognizer = recognizer.apply {
+                    setRecognitionListener(createListener(mode, forceOnline))
                 }
 
                 val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -360,10 +369,21 @@ class PersianVoiceEngine(private val context: Context) {
                         RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
                     )
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fa-IR")
+                    // Prefer local recognition first; retry through the system recognizer
+                    // when this device does not provide a Persian offline language pack.
+                    putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, !forceOnline)
                     putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1400L)
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 900L)
-                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+                    // Give wake-word standby a long recognition window. The previous short
+                    // timeout repeatedly closed and reopened Android's microphone session.
+                    putExtra(
+                        RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,
+                        if (mode == ListeningMode.WAITING_FOR_WAKE_WORD) 10_000L else 4_500L
+                    )
+                    putExtra(
+                        RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,
+                        if (mode == ListeningMode.WAITING_FOR_WAKE_WORD) 8_000L else 2_500L
+                    )
+                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
                 }
 
                 _partialText.value = ""
@@ -397,8 +417,10 @@ class PersianVoiceEngine(private val context: Context) {
         }
     }
 
-    private fun createListener(mode: ListeningMode): RecognitionListener {
+    private fun createListener(mode: ListeningMode, forceOnline: Boolean): RecognitionListener {
         return object : RecognitionListener {
+            private var wakeWordHandled = false
+            private var lastPartialText = ""
             override fun onReadyForSpeech(params: Bundle?) {}
             override fun onBeginningOfSpeech() {}
             override fun onRmsChanged(rmsdB: Float) {
@@ -412,7 +434,33 @@ class PersianVoiceEngine(private val context: Context) {
 
             override fun onError(error: Int) {
                 _rmsLevel.value = 0f
+                val partialBeforeError = lastPartialText.trim()
                 _partialText.value = ""
+
+                // Keep useful partial speech if Android fails to deliver final results.
+                if (partialBeforeError.isNotBlank() &&
+                    (mode == ListeningMode.LISTENING_COMMAND || containsWakeWord(partialBeforeError))
+                ) {
+                    handleRecognizedText(partialBeforeError, mode)
+                    return
+                }
+
+                // Some phones do not include a Persian offline speech model.
+                // Retry once with the regular system recognizer instead of restarting offline forever.
+                if (!forceOnline &&
+                    (error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ||
+                     error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
+                     error == SpeechRecognizer.ERROR_NETWORK ||
+                     error == SpeechRecognizer.ERROR_NETWORK_TIMEOUT)
+                ) {
+                    _listeningMode.value = ListeningMode.IDLE
+                    mainHandler.postDelayed({
+                        if (!_isSpeaking.value && (desiredContinuousWakeMode || mode == ListeningMode.LISTENING_COMMAND)) {
+                            startRecognitionInternal(mode, forceOnline = true)
+                        }
+                    }, 250L)
+                    return
+                }
                 if (mode == ListeningMode.LISTENING_COMMAND && desiredHandsFreeConversation && !_isSpeaking.value &&
                     error != SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS &&
                     error != SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED &&
@@ -438,7 +486,7 @@ class PersianVoiceEngine(private val context: Context) {
                     return
                 }
                 if (mode == ListeningMode.WAITING_FOR_WAKE_WORD && desiredContinuousWakeMode && !_isSpeaking.value) {
-                    val delay = if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 800L else 400L
+                    val delay = if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 650L else 180L
                     mainHandler.postDelayed({
                         if (desiredContinuousWakeMode && !_isSpeaking.value &&
                             _listeningMode.value == ListeningMode.WAITING_FOR_WAKE_WORD
@@ -464,9 +512,10 @@ class PersianVoiceEngine(private val context: Context) {
             }
 
             override fun onResults(results: Bundle?) {
+                if (wakeWordHandled) return
                 _rmsLevel.value = 0f
                 val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
-                val rawText = matches.firstOrNull()?.trim().orEmpty()
+                val rawText = matches.firstOrNull()?.trim().orEmpty().ifBlank { lastPartialText.trim() }
                 _partialText.value = ""
 
                 if (rawText.isBlank()) {
@@ -482,9 +531,14 @@ class PersianVoiceEngine(private val context: Context) {
                     ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     ?.firstOrNull()
                     .orEmpty()
-                if (partial.isNotBlank()) {
-                    _partialText.value = partial
-                }
+                    .trim()
+                if (partial.isBlank()) return
+                lastPartialText = partial
+                _partialText.value = partial
+
+                // Do not cancel the microphone on a partial "شینا".
+                // The user may still be saying the command in the same sentence.
+                // Wait for onResults so the complete utterance is parsed as one command.
             }
 
             override fun onEvent(eventType: Int, params: Bundle?) {}
@@ -532,6 +586,11 @@ class PersianVoiceEngine(private val context: Context) {
                 handleAfterNoCommand(mode)
             }
         }
+    }
+
+    private fun containsWakeWord(text: String): Boolean {
+        val normalized = DeviceActionExecutor.normalizePersian(text).lowercase()
+        return listOf("شینا", "شیتا", "سینا", "shina", "sheena", "china").any(normalized::contains)
     }
 
     private fun stripWakeWord(text: String, wakeVariants: List<String>): String {
