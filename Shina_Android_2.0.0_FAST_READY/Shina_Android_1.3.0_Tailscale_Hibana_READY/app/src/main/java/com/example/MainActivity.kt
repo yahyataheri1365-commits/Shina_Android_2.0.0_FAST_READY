@@ -161,6 +161,12 @@ fun ShinaRootApp(
         viewModel.onCallPermissionResult(granted)
     }
 
+    val musicPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        viewModel.onMusicPermissionResult(granted)
+    }
+
     // Request mic wake-word standby automatically if mic permission already granted
     LaunchedEffect(hasMicPermission) {
         if (hasMicPermission) {
@@ -183,6 +189,17 @@ fun ShinaRootApp(
     LaunchedEffect(uiState.pendingCallPermission) {
         if (uiState.pendingCallPermission) {
             callPermissionLauncher.launch(Manifest.permission.CALL_PHONE)
+        }
+    }
+
+    LaunchedEffect(uiState.pendingMusicPermission) {
+        if (uiState.pendingMusicPermission) {
+            val permission = if (Build.VERSION.SDK_INT >= 33) {
+                Manifest.permission.READ_MEDIA_AUDIO
+            } else {
+                Manifest.permission.READ_EXTERNAL_STORAGE
+            }
+            musicPermissionLauncher.launch(permission)
         }
     }
 
