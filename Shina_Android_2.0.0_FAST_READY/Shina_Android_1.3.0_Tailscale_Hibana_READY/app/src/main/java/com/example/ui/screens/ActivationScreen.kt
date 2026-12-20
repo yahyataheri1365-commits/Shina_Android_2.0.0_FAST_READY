@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.app.Activity
+import android.util.Log
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -72,16 +73,17 @@ fun ActivationGate(
             if (task.isSuccessful) {
                 authenticated = true
             } else {
-                errorMessage = task.exception?.localizedMessage
-                    ?: "کد تأیید معتبر نیست. دوباره بررسی کنید."
+                val cause = task.exception
+                Log.e("ShinaPhoneAuth", "Firebase sign-in failed", cause)
+                errorMessage = firebasePhoneAuthMessage(cause?.message.orEmpty())
             }
         }
     }
 
     fun requestSms(resend: Boolean = false) {
-        val normalized = phoneNumber.toEnglishDigits().filterNot { it.isWhitespace() || it == '-' }
-        if (!normalized.startsWith("+") || normalized.count { it.isDigit() } !in 8..15) {
-            errorMessage = "شماره را با کد کشور وارد کنید؛ نمونه: +989121234567"
+        val normalized = normalizeIranianPhoneNumber(phoneNumber)
+        if (normalized == null) {
+            errorMessage = "شماره معتبر نیست. شماره ایران را مانند ۰۹۳۷۴۶۰۱۴۷۰ یا ‎+989374601470 وارد کنید."
             return
         }
         loading = true
@@ -93,11 +95,8 @@ fun ActivationGate(
 
             override fun onVerificationFailed(exception: FirebaseException) {
                 loading = false
-                errorMessage = when {
-                    exception.message.orEmpty().contains("billing", ignoreCase = true) ->
-                        "ارسال پیامک در Firebase نیازمند فعال‌بودن صورتحساب و تنظیمات پیامک است."
-                    else -> exception.localizedMessage ?: "ارسال کد تأیید انجام نشد."
-                }
+                Log.e("ShinaPhoneAuth", "Firebase phone verification failed", exception)
+                errorMessage = firebasePhoneAuthMessage(exception.message.orEmpty())
             }
 
             override fun onCodeSent(
@@ -272,4 +271,56 @@ private fun String.toEnglishDigits(): String {
             else -> char
         }
     }.joinToString("")
+}
+
+/**
+ * Converts common Iranian mobile formats to E.164.
+ * Examples: 09374601470, 9374601470, +9809374601470, 00989374601470
+ */
+private fun normalizeIranianPhoneNumber(input: String): String? {
+    val cleaned = input.toEnglishDigits()
+        .filterNot { it.isWhitespace() || it == '-' || it == '(' || it == ')' }
+    val digits = cleaned.filter(Char::isDigit)
+
+    val normalized = when {
+        cleaned.startsWith("+") && digits.startsWith("98") ->
+            "+98" + digits.removePrefix("98").removePrefix("0")
+        cleaned.startsWith("+") ->
+            cleaned
+        digits.startsWith("0098") ->
+            "+98" + digits.removePrefix("0098").removePrefix("0")
+        digits.startsWith("98") ->
+            "+98" + digits.removePrefix("98").removePrefix("0")
+        digits.startsWith("0") && digits.length == 11 ->
+            "+98" + digits.drop(1)
+        digits.length == 10 && digits.startsWith("9") ->
+            "+98" + digits
+        else -> return null
+    }
+
+    val normalizedDigits = normalized.filter(Char::isDigit)
+    if (normalizedDigits.length !in 8..15) return null
+    if (normalized.startsWith("+98") &&
+        (normalizedDigits.length != 12 || !normalizedDigits.startsWith("989"))
+    ) return null
+    return normalized
+}
+
+/** Never render a raw HTML error page or an unhelpful SDK payload in the login screen. */
+private fun firebasePhoneAuthMessage(rawMessage: String): String {
+    val lower = rawMessage.trim().lowercase()
+    return when {
+        lower.contains("billing") ->
+            "ارسال پیامک در Firebase نیازمند فعال‌بودن صورتحساب و تنظیمات پیامک است."
+        lower.contains("403") || lower.contains("forbidden") ||
+            lower.contains("<!doctype html") || lower.contains("<html") ||
+            lower.contains("json conversion failed") ->
+            "سرویس تأیید شماره از طرف Google درخواست را رد کرد (403). تنظیمات Firebase Phone Authentication، کلید API، SHA-1/SHA-256 و App Check/reCAPTCHA باید بررسی شوند."
+        lower.contains("too many") || lower.contains("quota") ->
+            "تعداد درخواست‌های پیامک بیش از حد مجاز است. کمی بعد دوباره تلاش کنید."
+        lower.contains("invalid phone") ->
+            "قالب شماره موبایل معتبر نیست. شماره را با کد کشور وارد کنید."
+        else ->
+            "احراز هویت انجام نشد. لطفاً اتصال اینترنت و تنظیمات Firebase را بررسی کنید."
+    }
 }
