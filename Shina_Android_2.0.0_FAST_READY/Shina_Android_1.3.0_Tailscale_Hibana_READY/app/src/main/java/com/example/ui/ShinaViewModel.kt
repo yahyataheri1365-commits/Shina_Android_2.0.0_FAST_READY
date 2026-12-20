@@ -91,6 +91,8 @@ data class ShinaUiState(
     val pendingPermissionAction: PendingPermissionAction? = null,
     val pendingCallConfirmation: PendingCallConfirmation? = null,
     val pendingCallPermission: Boolean = false,
+    val pendingMusicPermission: Boolean = false,
+    val pendingMusicQuery: String? = null,
     val pendingContactChoice: PendingContactChoice? = null,
     val awaitingSmsBody: AwaitingSmsBody? = null,
     val pendingSmsConfirmation: PendingSmsConfirmation? = null,
@@ -548,19 +550,7 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
                 appendAssistantMessage(reply, badge = "بیدارباش", speak = true, listenNext = true)
             }
             ShinaIntentAction.PLAY_MUSIC -> {
-                if (target.isNullOrBlank()) {
-                    _uiState.update { it.copy(awaitingMusicQuery = true) }
-                    appendAssistantMessage("چه خواننده یا آهنگی دوست داری؟", badge = "موسیقی", speak = true, listenNext = true)
-                } else {
-                    when (val result = actionExecutor.playMusic(target)) {
-                        is DeviceActionResult.Success ->
-                            appendAssistantMessage(aiReplyFa.ifBlank { result.messageFa }, badge = "موزیک", speak = true)
-                        is DeviceActionResult.Failure ->
-                            appendAssistantMessage(result.messageFa, badge = "خطا", speak = true)
-                        is DeviceActionResult.NeedsPermission ->
-                            appendAssistantMessage(result.messageFa, speak = true)
-                    }
-                }
+                handleMusicResult(actionExecutor.playMusic(target), target, aiReplyFa)
             }
             ShinaIntentAction.STOP_MUSIC -> {
                 val res = actionExecutor.stopBuiltInMusic()
@@ -759,11 +749,7 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
 
         if (_uiState.value.awaitingMusicQuery) {
             _uiState.update { it.copy(awaitingMusicQuery = false, messages = (it.messages + ChatMessage(isUser = true, text = trimmed)).takeLast(40)) }
-            when (val result = actionExecutor.playMusic(trimmed)) {
-                is DeviceActionResult.Success -> appendAssistantMessage(result.messageFa, badge = "موسیقی", speak = true)
-                is DeviceActionResult.Failure -> appendAssistantMessage(result.messageFa, badge = "موسیقی", speak = true)
-                is DeviceActionResult.NeedsPermission -> appendAssistantMessage(result.messageFa, speak = true)
-            }
+            handleMusicResult(actionExecutor.playMusic(trimmed), trimmed)
             return true
         }
         return false
@@ -883,13 +869,30 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
                 appendAssistantMessage(res.messageFa, badge = "موزیک", speak = true)
             }
         } else {
-            val res = actionExecutor.playMusic()
-            val msg = when (res) {
-                is DeviceActionResult.Success -> res.messageFa
-                is DeviceActionResult.Failure -> res.messageFa
-                is DeviceActionResult.NeedsPermission -> res.messageFa
+            handleMusicResult(actionExecutor.playMusic(), null)
+        }
+    }
+
+    private fun handleMusicResult(result: DeviceActionResult, query: String?, fallbackReply: String = "") {
+        when (result) {
+            is DeviceActionResult.Success -> appendAssistantMessage(
+                fallbackReply.ifBlank { result.messageFa }, badge = "موسیقی آفلاین", speak = true
+            )
+            is DeviceActionResult.Failure -> appendAssistantMessage(result.messageFa, badge = "موسیقی", speak = true)
+            is DeviceActionResult.NeedsPermission -> {
+                _uiState.update { it.copy(pendingMusicPermission = true, pendingMusicQuery = query) }
+                appendAssistantMessage(result.messageFa, badge = "مجوز موسیقی", speak = true)
             }
-            appendAssistantMessage(msg, badge = "موزیک", speak = true)
+        }
+    }
+
+    fun onMusicPermissionResult(granted: Boolean) {
+        val query = _uiState.value.pendingMusicQuery
+        _uiState.update { it.copy(pendingMusicPermission = false, pendingMusicQuery = null) }
+        if (granted) {
+            handleMusicResult(actionExecutor.playMusic(query), query)
+        } else {
+            appendAssistantMessage("دسترسی فایل‌های موسیقی داده نشد؛ پخش آفلاین انجام نشد.", badge = "موسیقی", speak = true)
         }
     }
 
