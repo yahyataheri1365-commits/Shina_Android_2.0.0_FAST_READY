@@ -45,7 +45,6 @@ class PersianVoiceEngine(private val context: Context) {
     private var ttsReady = false
     private var pendingSpeech: Pair<String, Boolean>? = null
     private var speechRecognizer: SpeechRecognizer? = null
-    private var activeOnDeviceRecognition = false
 
     private val _listeningMode = MutableStateFlow(ListeningMode.IDLE)
     val listeningMode: StateFlow<ListeningMode> = _listeningMode.asStateFlow()
@@ -355,7 +354,6 @@ class PersianVoiceEngine(private val context: Context) {
                 val useOnDevice = !forceOnline &&
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                     SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
-                activeOnDeviceRecognition = useOnDevice
                 val recognizer = if (useOnDevice) {
                     SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
                 } else {
