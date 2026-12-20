@@ -4,6 +4,7 @@ import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.telephony.Telephony
+import android.telephony.Telephony
 
 /**
  * Caches only SMS-app notification previews in memory.
