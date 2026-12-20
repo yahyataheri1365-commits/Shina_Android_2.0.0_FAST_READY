@@ -351,14 +351,15 @@ class PersianVoiceEngine(private val context: Context) {
 
             try {
                 speechRecognizer?.destroy()
-                speechRecognizer = if (
+                val recognizer = if (
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                     SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
                 ) {
                     SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
                 } else {
                     SpeechRecognizer.createSpeechRecognizer(context)
-                }.apply {
+                }
+                speechRecognizer = recognizer.apply {
                     setRecognitionListener(createListener(mode))
                 }
 
