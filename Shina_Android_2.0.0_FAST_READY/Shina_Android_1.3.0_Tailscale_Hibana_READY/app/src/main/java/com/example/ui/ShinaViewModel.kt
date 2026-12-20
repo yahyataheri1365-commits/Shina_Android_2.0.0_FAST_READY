@@ -24,6 +24,8 @@ import com.example.system.ListeningMode
 import com.example.system.PersianVoiceEngine
 import com.example.system.ShinaWakeWordForegroundService
 import com.example.system.VoiceEvent
+import com.example.system.SmsNotificationAccess
+import com.example.system.SmsNotificationStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -578,6 +580,36 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
                     appendAssistantMessage("نام مخاطب پیام را بگو.", badge = "پیامک", speak = true, listenNext = true)
                 } else {
                     prepareContactAction(contactName, ContactTask.SMS, content)
+                }
+            }
+            ShinaIntentAction.READ_MESSAGES -> {
+                val appContext = getApplication<Application>()
+                if (!SmsNotificationAccess.isEnabled(appContext)) {
+                    appendAssistantMessage(
+                        "برای خواندن پیام‌ها، یک‌بار دسترسی اعلان‌های شینا را در صفحه‌ای که باز می‌شود فعال کن؛ سپس دوباره بگو پیام‌ها را بخوان.",
+                        badge = "دسترسی پیام‌ها",
+                        speak = true
+                    )
+                    SmsNotificationAccess.openSettings(appContext)
+                } else {
+                    val recentMessages = SmsNotificationStore.consumeRecent()
+                    if (recentMessages.isEmpty()) {
+                        appendAssistantMessage(
+                            "پیام تازه‌ای در اعلان‌های پیامک پیدا نکردم. اگر پیام جدیدی آمده، اعلان برنامهٔ پیامک باید فعال باشد.",
+                            badge = "پیام‌ها",
+                            speak = true
+                        )
+                    } else {
+                        val spokenMessages = recentMessages.joinToString(separator = ". ") { message ->
+                            "پیام از ${message.sender}: ${message.body}"
+                        }
+                        appendAssistantMessage(
+                            spokenMessages,
+                            badge = "خواندن پیام‌ها",
+                            speak = true,
+                            listenNext = true
+                        )
+                    }
                 }
             }
             ShinaIntentAction.OPEN_APP -> {
