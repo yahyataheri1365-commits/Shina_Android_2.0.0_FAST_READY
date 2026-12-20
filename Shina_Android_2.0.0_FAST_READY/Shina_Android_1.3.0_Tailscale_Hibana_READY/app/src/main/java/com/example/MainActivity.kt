@@ -155,6 +155,12 @@ fun ShinaRootApp(
         viewModel.onContactsPermissionResult(granted)
     }
 
+    val callPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        viewModel.onCallPermissionResult(granted)
+    }
+
     // Request mic wake-word standby automatically if mic permission already granted
     LaunchedEffect(hasMicPermission) {
         if (hasMicPermission) {
@@ -171,6 +177,12 @@ fun ShinaRootApp(
         val pending = uiState.pendingPermissionAction
         if (pending != null) {
             contactsPermissionLauncher.launch(pending.permission)
+        }
+    }
+
+    LaunchedEffect(uiState.pendingCallPermission) {
+        if (uiState.pendingCallPermission) {
+            callPermissionLauncher.launch(Manifest.permission.CALL_PHONE)
         }
     }
 
