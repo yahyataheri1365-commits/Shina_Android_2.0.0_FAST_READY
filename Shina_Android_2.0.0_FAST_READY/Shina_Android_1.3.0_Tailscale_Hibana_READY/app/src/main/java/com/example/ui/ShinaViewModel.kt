@@ -336,7 +336,9 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
         if (_uiState.value.settings.voiceReplyEnabled) {
             speakAssistant(greeting, thenListenForCommand = true)
         } else {
-            voiceEngine.playWakeChime()
+            // With voice replies disabled, the wake-word event must still return to standby.
+            // Otherwise SpeechRecognizer remains IDLE after the first "شینا".
+            voiceEngine.startWakeWordStandby()
         }
     }
 
