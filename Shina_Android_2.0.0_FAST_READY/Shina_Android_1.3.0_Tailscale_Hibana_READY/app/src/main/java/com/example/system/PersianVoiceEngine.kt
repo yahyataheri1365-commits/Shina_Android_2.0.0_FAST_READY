@@ -362,7 +362,7 @@ class PersianVoiceEngine(private val context: Context) {
                     SpeechRecognizer.createSpeechRecognizer(context)
                 }
                 speechRecognizer = recognizer.apply {
-                    setRecognitionListener(createListener(mode))
+                    setRecognitionListener(createListener(mode, forceOnline))
                 }
 
                 val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -419,7 +419,7 @@ class PersianVoiceEngine(private val context: Context) {
         }
     }
 
-    private fun createListener(mode: ListeningMode): RecognitionListener {
+    private fun createListener(mode: ListeningMode, forceOnline: Boolean): RecognitionListener {
         return object : RecognitionListener {
             private var wakeWordHandled = false
             private var lastPartialText = ""
@@ -449,7 +449,7 @@ class PersianVoiceEngine(private val context: Context) {
 
                 // Some phones do not include a Persian offline speech model.
                 // Retry once with the regular system recognizer instead of restarting offline forever.
-                if (activeOnDeviceRecognition &&
+                if (!forceOnline &&
                     (error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ||
                      error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
                      error == SpeechRecognizer.ERROR_NETWORK ||
