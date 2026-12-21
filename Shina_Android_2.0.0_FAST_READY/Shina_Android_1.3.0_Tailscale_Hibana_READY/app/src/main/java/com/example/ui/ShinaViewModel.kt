@@ -645,15 +645,7 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
         when (val result = actionExecutor.lookupContact(contactName)) {
             is ContactLookupResult.Found -> {
                 when (task) {
-                    ContactTask.CALL -> {
-                        _uiState.update { it.copy(pendingCallConfirmation = PendingCallConfirmation(result.displayName, result.phoneNumber)) }
-                        appendAssistantMessage(
-                            "مخاطب «${result.displayName}» را پیدا کردم. با این شماره تماس بگیرم؟ بگو بله یا لغو کن.",
-                            badge = "تأیید تماس",
-                            speak = true,
-                            listenNext = true
-                        )
-                    }
+                    ContactTask.CALL -> startContactCall(result.displayName, result.phoneNumber)
                     ContactTask.SMS -> {
                         if (messageText.isNullOrBlank()) {
                             _uiState.update { it.copy(awaitingSmsBody = AwaitingSmsBody(result.displayName, result.phoneNumber)) }
@@ -697,6 +689,27 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
                 appendAssistantMessage(result.messageFa, badge = "مجوز مخاطبین", speak = true)
             }
             is ContactLookupResult.Failure -> appendAssistantMessage(result.messageFa, badge = "مخاطبین", speak = true)
+        }
+    }
+
+    private fun startContactCall(displayName: String, phoneNumber: String) {
+        when (val result = actionExecutor.placeCall(phoneNumber)) {
+            is DeviceActionResult.Success -> appendAssistantMessage(
+                "مخاطب «$displayName» را پیدا کردم. ${result.messageFa}",
+                badge = "تماس",
+                speak = true
+            )
+            is DeviceActionResult.Failure -> appendAssistantMessage(result.messageFa, badge = "تماس", speak = true)
+            is DeviceActionResult.NeedsPermission -> {
+                _uiState.update {
+                    it.copy(pendingPermissionAction = PendingPermissionAction(
+                        permission = result.permission,
+                        contactNameToRetry = displayName,
+                        task = ContactTask.CALL
+                    ))
+                }
+                appendAssistantMessage(result.messageFa, badge = "مجوز تماس", speak = true)
+            }
         }
     }
 
@@ -748,15 +761,7 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
         val pending = _uiState.value.pendingContactChoice ?: return
         _uiState.update { it.copy(pendingContactChoice = null) }
         when (pending.task) {
-            ContactTask.CALL -> {
-                _uiState.update { it.copy(pendingCallConfirmation = PendingCallConfirmation(candidate.displayName, candidate.phoneNumber)) }
-                appendAssistantMessage(
-                    "مخاطب «${candidate.displayName}» انتخاب شد. برای باز کردن شماره‌گیر تأیید می‌کنی؟",
-                    badge = "تأیید تماس",
-                    speak = true,
-                    listenNext = true
-                )
-            }
+            ContactTask.CALL -> startContactCall(candidate.displayName, candidate.phoneNumber)
             ContactTask.SMS -> {
                 if (pending.messageText.isNullOrBlank()) {
                     _uiState.update { it.copy(awaitingSmsBody = AwaitingSmsBody(candidate.displayName, candidate.phoneNumber)) }
