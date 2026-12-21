@@ -69,6 +69,7 @@ fun CommandsSettingsScreen(
     onSensitivityChange: (Float) -> Unit,
     onRunSampleCommand: (String) -> Unit,
     onInstallVoiceData: () -> Unit,
+    onOpenNotificationAccess: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val sampleCommands = listOf(
@@ -209,6 +210,29 @@ fun CommandsSettingsScreen(
                         ),
                         modifier = Modifier.testTag("drowsiness_sensitivity_slider")
                     )
+                }
+            }
+
+            Card(
+                colors = CardDefaults.cardColors(containerColor = ShinaCardSurface),
+                shape = RoundedCornerShape(22.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("اعلان‌ها و خواندن پیام‌ها", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+                    Text(
+                        "با فعال‌کردن دسترسی اعلان‌ها، شینا هنگام دریافت اعلان پیام‌رسان‌ها اعلام می‌کند پیام جدید دارید. برای حفظ حریم خصوصی، متن پیام را فقط وقتی فرمان «شینا، پیام را بخوان» بدهید با صدا می‌خواند. دسترسی را فقط از تنظیمات رسمی اندروید فعال کنید.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    androidx.compose.material3.Button(
+                        onClick = onOpenNotificationAccess,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.NotificationsActive, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("فعال‌سازی دسترسی اعلان‌ها")
+                    }
                 }
             }
 

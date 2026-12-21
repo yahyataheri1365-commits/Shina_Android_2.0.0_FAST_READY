@@ -310,6 +310,9 @@ class DeviceActionExecutor(private val context: Context) {
             when (normalizedQuery) {
                 "مامان", "مادر", "مادرم", "مامانم" -> addAll(listOf("مامان", "مادر", "mom", "mother"))
                 "بابا", "پدر", "پدرم", "بابام" -> addAll(listOf("بابا", "پدر", "dad", "father"))
+                "همسر", "همسرم", "خانمم", "شوهرم", "زنم", "مردم" -> addAll(
+                    listOf("همسر", "همسرم", "خانمم", "شوهرم", "زنم", "مردم", "wife", "husband", "spouse")
+                )
             }
         }.distinct()
 
@@ -386,6 +389,29 @@ class DeviceActionExecutor(private val context: Context) {
         } catch (e: Exception) {
             Log.e(TAG, "Error launching confirmed dialer", e)
             DeviceActionResult.Failure("امکان باز کردن شماره‌گیر گوشی وجود ندارد.")
+        }
+    }
+
+    /** Places a call only after the user explicitly requested calling a resolved contact. */
+    fun placeCall(phoneNumber: String): DeviceActionResult {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+            return DeviceActionResult.NeedsPermission(
+                Manifest.permission.CALL_PHONE,
+                "برای برقراری تماس مستقیم، مجوز تماس تلفنی لازم است."
+            )
+        }
+        return try {
+            val callIntent = Intent(Intent.ACTION_CALL, Uri.fromParts("tel", phoneNumber, null)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(callIntent)
+            DeviceActionResult.Success("در حال تماس با مخاطب هستم.")
+        } catch (e: SecurityException) {
+            Log.e(TAG, "Direct call permission was rejected", e)
+            DeviceActionResult.Failure("مجوز تماس مستقیم در دسترس نیست؛ شماره‌گیر را باز کنید و تماس را دستی آغاز کنید.")
+        } catch (e: Exception) {
+            Log.e(TAG, "Direct call failed", e)
+            DeviceActionResult.Failure("برقراری تماس در حال حاضر ممکن نیست.")
         }
     }
 
