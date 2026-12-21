@@ -351,6 +351,13 @@ fun ShinaRootApp(
                         android.widget.Toast.makeText(context, "موتور نصب صدای گفتار در دسترس نیست؛ ابتدا Speech Services by Google را نصب کنید.", android.widget.Toast.LENGTH_LONG).show()
                     }
                 },
+                onOpenNotificationAccess = {
+                    runCatching {
+                        context.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                    }.onFailure {
+                        android.widget.Toast.makeText(context, "تنظیمات دسترسی اعلان‌ها در این گوشی باز نشد.", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                },
                 modifier = Modifier.padding(innerPadding)
             )
         }
