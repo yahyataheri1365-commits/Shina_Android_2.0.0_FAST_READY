@@ -389,6 +389,29 @@ class DeviceActionExecutor(private val context: Context) {
         }
     }
 
+    /** Places a call only after the user explicitly requested calling a resolved contact. */
+    fun placeCall(phoneNumber: String): DeviceActionResult {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+            return DeviceActionResult.NeedsPermission(
+                Manifest.permission.CALL_PHONE,
+                "برای برقراری تماس مستقیم، مجوز تماس تلفنی لازم است."
+            )
+        }
+        return try {
+            val callIntent = Intent(Intent.ACTION_CALL, Uri.fromParts("tel", phoneNumber, null)).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(callIntent)
+            DeviceActionResult.Success("در حال تماس با مخاطب هستم.")
+        } catch (e: SecurityException) {
+            Log.e(TAG, "Direct call permission was rejected", e)
+            DeviceActionResult.Failure("مجوز تماس مستقیم در دسترس نیست؛ شماره‌گیر را باز کنید و تماس را دستی آغاز کنید.")
+        } catch (e: Exception) {
+            Log.e(TAG, "Direct call failed", e)
+            DeviceActionResult.Failure("برقراری تماس در حال حاضر ممکن نیست.")
+        }
+    }
+
     /** Opens the user's messaging app with the approved text prefilled; it never sends silently. */
     fun openSmsComposerConfirmed(phoneNumber: String, message: String): DeviceActionResult {
         val cleanMessage = message.trim()
