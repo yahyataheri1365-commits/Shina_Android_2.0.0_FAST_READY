@@ -310,6 +310,9 @@ class DeviceActionExecutor(private val context: Context) {
             when (normalizedQuery) {
                 "مامان", "مادر", "مادرم", "مامانم" -> addAll(listOf("مامان", "مادر", "mom", "mother"))
                 "بابا", "پدر", "پدرم", "بابام" -> addAll(listOf("بابا", "پدر", "dad", "father"))
+                "همسر", "همسرم", "خانمم", "شوهرم", "زنم", "مردم" -> addAll(
+                    listOf("همسر", "همسرم", "خانمم", "شوهرم", "زنم", "مردم", "wife", "husband", "spouse")
+                )
             }
         }.distinct()
 
