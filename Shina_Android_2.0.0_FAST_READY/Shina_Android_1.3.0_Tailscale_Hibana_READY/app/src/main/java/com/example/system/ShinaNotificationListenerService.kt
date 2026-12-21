@@ -15,6 +15,7 @@ class ShinaNotificationListenerService : NotificationListenerService() {
     private var tts: TextToSpeech? = null
     private var ttsReady = false
     private var pendingAnnouncement: String? = null
+    private var lastFingerprint: String? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -45,6 +46,9 @@ class ShinaNotificationListenerService : NotificationListenerService() {
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
         val body = extractMessageText(notification)
         if (body.isBlank()) return
+        val fingerprint = "${sbn.packageName}|${title}|${body}"
+        if (fingerprint == lastFingerprint) return
+        lastFingerprint = fingerprint
 
         val appName = runCatching {
             packageManager.getApplicationLabel(packageManager.getApplicationInfo(sbn.packageName, 0)).toString()
