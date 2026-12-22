@@ -390,7 +390,7 @@ fun ShinaRootApp(
                             onValueChange = {
                                 serverOtpCode = it.filter { ch ->
                                     ch.isDigit() || ch in '۰'..'۹' || ch in '٠'..'٩'
-                                }.take(8)
+                                }.take(6)
                             },
                             label = { Text("کد تأیید پیامکی") },
                             singleLine = true,
@@ -423,7 +423,7 @@ fun ShinaRootApp(
             confirmButton = {
                 Button(
                     enabled = !uiState.serverLoginLoading && if (uiState.serverOtpSent) {
-                        serverOtpCode.length in 4..8
+                        serverOtpCode.length == 6
                     } else {
                         serverPhone.trim().length >= 8
                     },
