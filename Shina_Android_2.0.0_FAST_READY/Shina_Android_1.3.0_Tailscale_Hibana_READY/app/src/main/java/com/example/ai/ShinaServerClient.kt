@@ -76,12 +76,12 @@ class ShinaServerClient(context: Context) {
     }
 
     suspend fun verifyLoginOtp(phone: String, code: String): String = withContext(Dispatchers.IO) {
-        val normalizedPhone = normalizePhone(phone)
-        val normalizedCode = normalizeDigits(code).filter { it.isDigit() }
+        val normalizedPhone = IranianOtpRules.normalizePhone(phone)
+        val normalizedCode = IranianOtpRules.normalizeOtpCode(code)
         require(normalizedPhone.matches(Regex("^\\+?[0-9]{8,20}$"))) {
             "شماره موبایل معتبر نیست."
         }
-        require(normalizedCode.length in 4..8) { "کد پیامکی باید بین ۴ تا ۸ رقم باشد." }
+
 
         val body = JSONObject()
             .put("phone", normalizedPhone)
@@ -106,20 +106,7 @@ class ShinaServerClient(context: Context) {
             ?: tokenContainer.optString("username").ifBlank { normalizedPhone }
     }
 
-    private fun normalizeDigits(value: String): String = buildString(value.length) {
-        value.forEach { ch ->
-            append(
-                when (ch) {
-                    in '۰'..'۹' -> ('0'.code + (ch - '۰')).toChar()
-                    in '٠'..'٩' -> ('0'.code + (ch - '٠')).toChar()
-                    else -> ch
-                }
-            )
-        }
-    }
-
-    private fun normalizePhone(value: String): String =
-        normalizeDigits(value).trim().replace(Regex("[\\s()\\-]"), "")
+    private fun normalizePhone(value: String): String = IranianOtpRules.normalizePhone(value)
 
     suspend fun login(username: String, password: String): String = withContext(Dispatchers.IO) {
         val cleanUsername = username.trim()
