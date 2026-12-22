@@ -192,7 +192,7 @@ fun ActivationGate(
                             value = smsCode,
                             onValueChange = { smsCode = it.filter { ch ->
                                 ch.isDigit() || ch in '۰'..'۹' || ch in '٠'..'٩'
-                            }.take(8) },
+                            }.take(6) },
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
                             label = { Text("کد تأیید پیامکی") },
@@ -202,7 +202,7 @@ fun ActivationGate(
                         )
                         Button(
                             onClick = { verifySms() },
-                            enabled = !loading && smsCode.length in 4..8,
+                            enabled = !loading && smsCode.length == 6,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             if (loading) CircularProgressIndicator()
