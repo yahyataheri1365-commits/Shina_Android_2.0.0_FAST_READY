@@ -71,7 +71,7 @@ class ShinaServerClient(context: Context) {
         require(normalizedPhone.matches(Regex("^\\+?[0-9]{8,20}$"))) {
             "شماره موبایل معتبر نیست."
         }
-        require(normalizedCode.length in 4..8) { "کد پیامکی باید بین ۴ تا ۸ رقم باشد." }
+        require(normalizedCode.length == 6) { "کد پیامکی باید دقیقاً ۶ رقم باشد." }
 
         val result = requestJson(
             "POST",
@@ -107,8 +107,19 @@ class ShinaServerClient(context: Context) {
         }
     }
 
-    private fun normalizePhone(value: String): String =
-        normalizeDigits(value).trim().replace(Regex("[\\s()\\-]"), "")
+    private fun normalizePhone(value: String): String {
+        val digits = normalizeDigits(value).filter { it.isDigit() }
+        val iranMobile = when {
+            digits.startsWith("0098") && digits.length == 14 -> "0" + digits.drop(4)
+            digits.startsWith("98") && digits.length == 12 -> "0" + digits.drop(2)
+            digits.startsWith("9") && digits.length == 10 -> "0" + digits
+            else -> digits
+        }
+        require(iranMobile.matches(Regex("^09\\d{9}$"))) {
+            "شماره موبایل معتبر نیست؛ شماره ایران را مانند 09123456789 وارد کنید."
+        }
+        return iranMobile
+    }
 
     suspend fun login(username: String, password: String): String = withContext(Dispatchers.IO) {
         val cleanUsername = username.trim()
