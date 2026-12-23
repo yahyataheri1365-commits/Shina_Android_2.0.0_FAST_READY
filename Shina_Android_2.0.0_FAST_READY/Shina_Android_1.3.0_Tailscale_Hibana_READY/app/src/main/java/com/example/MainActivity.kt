@@ -73,7 +73,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             ShinaTheme {
-                ActivationGate(activity = this@MainActivity) {
+                ActivationGate {
                     ShinaRootApp()
                 }
             }
@@ -366,7 +366,7 @@ fun ShinaRootApp(
             title = { Text("ورود پیامکی به حساب شینا") },
             text = {
                 androidx.compose.foundation.layout.Column {
-                    Text("شماره موبایلی را وارد کنید که قبلاً به حساب شینای شما متصل شده است. این بخش فقط ورود به حساب موجود را انجام می‌دهد و ثبت‌نام جدید نمی‌کند.")
+                    Text("شماره موبایل خود را وارد کنید تا کد شش‌رقمی ورود از سرور شینا برایتان ارسال شود.")
                     Text("اتصال سرور از طریق اینترنت عمومی شینا انجام می‌شود؛ برای این آدرس نیازی به روشن بودن Tailscale گوشی نیست.", style = MaterialTheme.typography.bodySmall)
                     Text("shina.tail968d27.ts.net", style = MaterialTheme.typography.labelSmall)
                     OutlinedTextField(
@@ -383,7 +383,7 @@ fun ShinaRootApp(
                             onValueChange = {
                                 serverOtpCode = it.filter { ch ->
                                     ch.isDigit() || ch in '۰'..'۹' || ch in '٠'..'٩'
-                                }.take(8)
+                                }.take(6)
                             },
                             label = { Text("کد تأیید پیامکی") },
                             singleLine = true,
@@ -416,7 +416,7 @@ fun ShinaRootApp(
             confirmButton = {
                 Button(
                     enabled = !uiState.serverLoginLoading && if (uiState.serverOtpSent) {
-                        serverOtpCode.length in 4..8
+                        serverOtpCode.length == 6
                     } else {
                         serverPhone.trim().length >= 8
                     },
