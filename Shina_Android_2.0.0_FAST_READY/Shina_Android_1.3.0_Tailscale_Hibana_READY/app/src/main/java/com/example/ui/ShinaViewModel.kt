@@ -35,6 +35,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.UUID
+import kotlin.random.Random
 
 enum class ShinaTab {
     ASSISTANT,
@@ -394,7 +395,16 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun handleWakeWordGreeting() {
-        val greeting = "جانم بفرمایید در خدمتم"
+        // Short, varied Persian voice greetings make the wake-word response feel personal.
+        // Keep each phrase TTS-friendly and resume command listening after playback.
+        val greetings = listOf(
+            "جانم جیگر؟",
+            "جانم عزیزم؟",
+            "بله قربونت، گوش می‌کنم.",
+            "جان دلم؟ بگو عزیزم.",
+            "بله عزیزم، در خدمتم."
+        )
+        val greeting = greetings[Random.nextInt(greetings.size)]
         _uiState.update {
             it.copy(
                 aiState = AiCallState.Idle,
