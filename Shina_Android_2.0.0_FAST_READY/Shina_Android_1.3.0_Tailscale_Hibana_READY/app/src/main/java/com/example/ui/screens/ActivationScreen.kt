@@ -14,7 +14,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -96,12 +95,11 @@ fun ActivationGate(
                     ) {
                         Text("متوجه شدم و ادامه")
                     }
-                    TextButton(
-                        onClick = {},
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("با ادامه ندادن، برنامه بسته می‌ماند.")
-                    }
+                    Text(
+                        "در صورت عدم موافقت، می‌توانید از برنامه خارج شوید.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
             Spacer(Modifier.height(14.dp))
