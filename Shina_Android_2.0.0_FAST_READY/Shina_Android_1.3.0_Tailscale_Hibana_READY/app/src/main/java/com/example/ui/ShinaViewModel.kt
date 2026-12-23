@@ -83,7 +83,7 @@ data class ShinaUiState(
     val messages: List<ChatMessage> = listOf(
         ChatMessage(
             isUser = false,
-            text = "سلام! من شینا هستم. کافیست مرا صدا بزنید «شینا» تا بگویم جانم بفرمایید در خدمتم، یا دستورتان را بنویسید.",
+            text = "سلام جیگر، خوش اومدی عزیزم ❤️ اول شماره موبایلت رو وارد کن تا کد ورود برات بیاد و بریم مراحل بعد، خوشگلم.",
             actionBadge = "آماده"
         )
     ),
@@ -193,6 +193,10 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun speakWelcomeGreeting() {
+        speakAssistant("سلام جیگر، خوش اومدی عزیزم. ❤️ اول شماره موبایلت رو وارد کن تا کد ورود برات بیاد و بریم مراحل بعد، خوشگلم.")
+    }
+
     fun openServerLoginDialog() {
         _uiState.update { it.copy(showServerLoginDialog = true, serverLoginError = null) }
     }
@@ -254,7 +258,7 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 if (_uiState.value.settings.voiceReplyEnabled) {
-                    speakAssistant("ورود به شینا موفق بود. بفرمایید.")
+                    speakAssistant("آفرین جیگر، وارد شدی. ❤️ حالا لطفاً اجازه میکروفون رو فعال کن تا صدات رو بشنوم و بتونیم با هم صحبت کنیم. دسترسی‌های مخاطبین، دوربین و مکان رو هم فقط وقتی از اون قابلیت‌ها استفاده کنی، جداگانه ازت می‌پرسم.")
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Shina SMS OTP verification failed", e)
