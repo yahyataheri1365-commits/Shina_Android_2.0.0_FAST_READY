@@ -94,6 +94,10 @@ fun ShinaRootApp(
     var serverOtpCode by remember { mutableStateOf("") }
     var otpResendSeconds by remember { mutableStateOf(0) }
 
+    LaunchedEffect(Unit) {
+        viewModel.speakWelcomeGreeting()
+    }
+
     LaunchedEffect(uiState.serverLoginInfo) {
         if (!uiState.serverLoginInfo.isNullOrBlank()) {
             otpResendSeconds = 60
@@ -172,6 +176,18 @@ fun ShinaRootApp(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         viewModel.onContactsPermissionResult(granted)
+    }
+
+    var previousServerConnected by remember { mutableStateOf(uiState.isServerConnected) }
+    LaunchedEffect(uiState.isServerConnected, hasMicPermission) {
+        val justConnected = !previousServerConnected && uiState.isServerConnected
+        previousServerConnected = uiState.isServerConnected
+        if (justConnected && !hasMicPermission) {
+            delay(5_500)
+            if (!hasMicPermission) {
+                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
     }
 
     // Request mic wake-word standby automatically if mic permission already granted
