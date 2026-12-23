@@ -7,6 +7,7 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
@@ -71,7 +72,7 @@ class ShinaServerClient(context: Context) {
         require(normalizedPhone.matches(Regex("^\\+?[0-9]{8,20}$"))) {
             "شماره موبایل معتبر نیست."
         }
-        require(normalizedCode.length in 4..8) { "کد پیامکی باید بین ۴ تا ۸ رقم باشد." }
+        require(normalizedCode.length == 6) { "کد پیامکی باید دقیقاً ۶ رقم باشد." }
 
         val result = requestJson(
             "POST",
@@ -223,9 +224,22 @@ class ShinaServerClient(context: Context) {
             val responseText = stream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() }.orEmpty()
             val responseJson = runCatching { JSONObject(responseText) }.getOrElse { JSONObject() }
             if (status !in 200..299) {
-                val detail = responseJson.optString("detail").ifBlank {
+                val detailValue = responseJson.opt("detail")
+                val parsedDetail = when (detailValue) {
+                    is JSONArray -> detailValue.optJSONObject(0)?.optString("msg").orEmpty()
+                    is String -> detailValue
+                    else -> ""
+                }
+                val detail = parsedDetail.ifBlank {
                     responseJson.optJSONObject("error")?.optString("message").orEmpty()
-                }.ifBlank { "خطای ارتباط با سرور شینا (HTTP $status)." }
+                }.ifBlank {
+                    when (status) {
+                        422 -> "اطلاعات واردشده معتبر نیست؛ شماره موبایل و کد شش‌رقمی را بررسی کنید."
+                        429 -> "برای ارسال دوباره کد باید کمی صبر کنید."
+                        502, 503 -> "سرویس پیامک سرور شینا موقتاً در دسترس نیست."
+                        else -> "خطای ارتباط با سرور شینا (HTTP $status)."
+                    }
+                }
                 throw ApiException(status, detail)
             }
             return responseJson
