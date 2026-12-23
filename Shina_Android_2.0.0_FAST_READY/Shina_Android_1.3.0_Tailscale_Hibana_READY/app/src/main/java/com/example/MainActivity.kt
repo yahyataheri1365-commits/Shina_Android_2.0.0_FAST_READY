@@ -62,6 +62,7 @@ import com.example.ui.theme.ShinaCyan
 import com.example.ui.theme.ShinaCyanContainer
 import com.example.ui.theme.ShinaMidnightSurface
 import com.example.ui.theme.ShinaTheme
+import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -91,6 +92,17 @@ fun ShinaRootApp(
     var serverPassword by remember { mutableStateOf("") }
     var serverPhone by remember { mutableStateOf("") }
     var serverOtpCode by remember { mutableStateOf("") }
+    var otpResendSeconds by remember { mutableStateOf(0) }
+
+    LaunchedEffect(uiState.serverLoginInfo) {
+        if (!uiState.serverLoginInfo.isNullOrBlank()) {
+            otpResendSeconds = 60
+            while (otpResendSeconds > 0) {
+                delay(1_000)
+                otpResendSeconds -= 1
+            }
+        }
+    }
 
     var hasMicPermission by remember {
         mutableStateOf(
@@ -367,6 +379,7 @@ fun ShinaRootApp(
             text = {
                 androidx.compose.foundation.layout.Column {
                     Text("شماره موبایل خود را وارد کنید تا کد شش‌رقمی ورود از سرور شینا برایتان ارسال شود.")
+                    Text("اگر این شماره هنوز حسابی نداشته باشد، پس از تأیید شماره یک حساب عادی ساخته می‌شود.", style = MaterialTheme.typography.bodySmall)
                     Text("اتصال سرور از طریق اینترنت عمومی شینا انجام می‌شود؛ برای این آدرس نیازی به روشن بودن Tailscale گوشی نیست.", style = MaterialTheme.typography.bodySmall)
                     Text("shina.tail968d27.ts.net", style = MaterialTheme.typography.labelSmall)
                     OutlinedTextField(
@@ -390,12 +403,17 @@ fun ShinaRootApp(
                             enabled = !uiState.serverLoginLoading
                         )
                         TextButton(
-                            enabled = !uiState.serverLoginLoading,
+                            enabled = !uiState.serverLoginLoading && otpResendSeconds == 0,
                             onClick = {
                                 serverOtpCode = ""
                                 viewModel.requestServerOtp(serverPhone)
                             }
-                        ) { Text("ارسال دوباره کد") }
+                        ) {
+                            Text(
+                                if (otpResendSeconds > 0) "ارسال دوباره کد (${otpResendSeconds} ثانیه)"
+                                else "ارسال دوباره کد"
+                            )
+                        }
                     }
                     if (!uiState.serverLoginInfo.isNullOrBlank()) {
                         Text(
