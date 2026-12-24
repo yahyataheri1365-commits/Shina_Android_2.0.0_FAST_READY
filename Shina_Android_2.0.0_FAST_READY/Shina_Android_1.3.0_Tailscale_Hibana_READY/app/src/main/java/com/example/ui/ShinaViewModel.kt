@@ -206,6 +206,26 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
                 false
             }
 
+            val savedProviderId = runCatching { settingsRepository.selectedAiProviderIdFlow.first() }.getOrDefault("auto")
+            val providerCatalog = if (serverReachable && hasSession) {
+                try {
+                    withTimeoutOrNull(4_500L) { aiRepository.fetchProviders() }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Log.w(TAG, "Could not load Shina provider catalog during startup", error)
+                    null
+                }
+            } else null
+            val providers = providerCatalog?.providers.orEmpty()
+            val canChooseProvider = providerCatalog?.canChooseProvider == true
+            val selectedProviderId = when {
+                !canChooseProvider -> "auto"
+                savedProviderId == "auto" -> "auto"
+                providers.any { it.id == savedProviderId } -> savedProviderId
+                else -> "auto"
+            }
+
             if (!_uiState.value.isBootstrapping) return@launch
 
             _uiState.update {
@@ -220,6 +240,10 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
                     },
                     isServerReachable = serverReachable,
                     isServerConnected = serverReachable && hasSession,
+                    availableAiProviders = providers,
+                    selectedAiProviderId = selectedProviderId,
+                    canChooseAiProvider = canChooseProvider,
+                    isLoadingAiProviders = false,
                     showServerLoginDialog = !hasSession
                 )
             }
