@@ -371,6 +371,7 @@ fun ShinaRootApp(
                 onOrbClick = { viewModel.toggleListening() },
                 onWakeWordDemoClick = { viewModel.triggerWakeWordDemo() },
                 onSendTextCommand = { viewModel.submitUserInput(it) },
+                onProviderSelected = { viewModel.selectAiProvider(it) },
                 onCloudLoginClick = { viewModel.openServerLoginDialog() },
                 onToggleHandsFree = {
                     if (uiState.isHandsFreeConversationActive) {
