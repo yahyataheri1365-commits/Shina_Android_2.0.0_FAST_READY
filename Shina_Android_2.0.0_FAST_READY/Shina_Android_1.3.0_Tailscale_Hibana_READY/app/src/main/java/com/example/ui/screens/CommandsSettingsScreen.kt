@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -126,8 +127,21 @@ fun CommandsSettingsScreen(
                         Spacer(Modifier.width(8.dp))
                         Text("بررسی و نصب دادهٔ صدای فارسی")
                     }
+                    val manufacturer = Build.MANUFACTURER.orEmpty().lowercase(Locale.ROOT)
+                    val backgroundHint = when {
+                        manufacturer.contains("samsung") ->
+                            "در گوشی‌های سامسونگ، اگر شنود پس‌زمینه متوقف شد، شینا را از Sleeping apps و Deep sleeping apps خارج و در Never sleeping apps قرار بده."
+                        manufacturer.contains("xiaomi") || manufacturer.contains("redmi") || manufacturer.contains("poco") ->
+                            "در گوشی‌های شیائومی، اجرای پس‌زمینه و شروع خودکار را برای شینا مجاز کن و محدودیت Battery saver را بردار."
+                        manufacturer.contains("huawei") || manufacturer.contains("honor") ->
+                            "در گوشی‌های هواوی و آنر، شینا را در App launch به حالت مدیریت دستی ببر و اجرای پس‌زمینه را مجاز کن."
+                        manufacturer.contains("oppo") || manufacturer.contains("realme") || manufacturer.contains("vivo") ->
+                            "در این گوشی، محدودیت مصرف باتری و اجرای پس‌زمینه شینا را در تنظیمات باتری بررسی و مجاز کن."
+                        else ->
+                            "اگر شنود پس‌زمینه متوقف شد، محدودیت باتری و اجرای پس‌زمینه شینا را در تنظیمات سیستم مجاز کن."
+                    }
                     Text(
-                        "با روشن کردن بیدارباش، سرویس میکروفون اندروید و اعلان دائمی فعال می‌شود تا شینا در پس‌زمینه هم تا حد مجاز سیستم گوش بدهد. تشخیص فارسی به موتور Speech Recognition گوشی وابسته است؛ محدودیت باتری سامسونگ ممکن است آن را متوقف کند.",
+                        "بیدارباش فقط پس از روشن‌کردن دستی این گزینه فعال می‌شود. با خاموش‌کردن آن، شنود متوقف می‌شود. تشخیص فعلی به سرویس گفتار نصب‌شده روی گوشی وابسته است و آفلاین‌بودن آن تضمین‌شده نیست. اندروید ممکن است به‌دلیل محدودیت‌های امنیتی یا باتری، اجرای پس‌زمینه را متوقف کند.\n\n$backgroundHint",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.secondary
                     )
@@ -144,7 +158,7 @@ fun CommandsSettingsScreen(
                     SettingsSwitchRow(
                         icon = Icons.Default.GraphicEq,
                         title = stringResource(R.string.settings_wake_word),
-                        subtitle = "با اعلان دائمی و سرویس میکروفون؛ وابسته به مجوز و محدودیت باتری گوشی",
+                        subtitle = "فقط با انتخاب خودت؛ شنود تا زمان خاموش‌کردن گزینه ادامه دارد",
                         checked = settings.wakeWordEnabled,
                         testTag = "switch_wake_word",
                         onCheckedChange = onWakeWordToggle

@@ -142,6 +142,7 @@ fun ShinaRootApp(
             }
             granted && pendingWakeEnable -> {
                 pendingWakeEnable = false
+                suppressAutoWakeOnce = true
                 viewModel.setWakeWordEnabled(true)
             }
             else -> {
@@ -178,21 +179,13 @@ fun ShinaRootApp(
         viewModel.onContactsPermissionResult(granted)
     }
 
-    var previousServerConnected by remember { mutableStateOf(uiState.isServerConnected) }
-    LaunchedEffect(uiState.isServerConnected, hasMicPermission) {
-        val justConnected = !previousServerConnected && uiState.isServerConnected
-        previousServerConnected = uiState.isServerConnected
-        if (justConnected && !hasMicPermission) {
-            delay(5_500)
-            if (!hasMicPermission) {
-                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-            }
-        }
-    }
+    // Microphone access is requested only after the user explicitly enables wake-word
+    // listening or starts a hands-free session. SMS login alone never opens the microphone prompt.
 
-    // Request mic wake-word standby automatically if mic permission already granted
-    LaunchedEffect(hasMicPermission) {
-        if (hasMicPermission) {
+    // Resume a previously user-enabled wake-word session only while the app is visible.
+    // The preference now defaults to OFF; granting microphone permission alone never opts in.
+    LaunchedEffect(hasMicPermission, uiState.settings.wakeWordEnabled) {
+        if (hasMicPermission && uiState.settings.wakeWordEnabled) {
             if (suppressAutoWakeOnce) {
                 suppressAutoWakeOnce = false
             } else {
