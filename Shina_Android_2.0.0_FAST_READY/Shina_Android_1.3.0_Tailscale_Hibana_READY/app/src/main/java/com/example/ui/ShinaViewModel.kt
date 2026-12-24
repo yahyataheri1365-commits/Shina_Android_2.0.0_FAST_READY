@@ -196,9 +196,10 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
 
             val hasSession = if (cachedSession) {
                 if (serverReachable) {
+                    // A timeout cannot be interpreted as proof of authentication.
                     withTimeoutOrNull(4_000L) {
                         aiRepository.hasServerSession()
-                    } ?: true
+                    } ?: false
                 } else {
                     true
                 }
@@ -251,21 +252,41 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun continueStartupOffline() {
-        _uiState.update {
-            it.copy(
-                isBootstrapping = false,
-                isServerReachable = false,
-                isServerConnected = false,
-                showServerLoginDialog = false,
-                startupProgress = 1f,
-                startupMessage = "حالت آفلاین فعال است."
+        viewModelScope.launch {
+            // Offline mode is available only to a user who has previously completed OTP login.
+            // A cached authenticated session is required; this button must never create an anonymous session.
+            val hasAuthenticatedSession = runCatching {
+                aiRepository.hasCachedSession()
+            }.getOrDefault(false)
+            if (!hasAuthenticatedSession) {
+                _uiState.update {
+                    it.copy(
+                        isBootstrapping = false,
+                        isServerConnected = false,
+                        showServerLoginDialog = true,
+                        startupProgress = 1f,
+                        startupMessage = "برای فعال‌کردن شینا، ابتدا شماره موبایل و کد پیامکی را تأیید کن."
+                    )
+                }
+                return@launch
+            }
+
+            _uiState.update {
+                it.copy(
+                    isBootstrapping = false,
+                    isServerReachable = false,
+                    isServerConnected = false,
+                    showServerLoginDialog = false,
+                    startupProgress = 1f,
+                    startupMessage = "نشست قبلی تأیید شده؛ امکانات محلی آفلاین فعال‌اند."
+                )
+            }
+            appendAssistantMessage(
+                "اتصال اینترنت در دسترس نیست. چون قبلاً وارد حساب شده‌ای، فقط فرمان‌های محلی آفلاین فعال‌اند؛ چت هوش مصنوعی آنلاین پس از اتصال دوباره فعال می‌شود.",
+                badge = "حالت آفلاین",
+                speak = false
             )
         }
-        appendAssistantMessage(
-            "حالت آفلاین فعال شد. فرمان‌های محلی در دسترس‌اند؛ گفت‌وگوی آنلاین پس از اتصال اینترنت و ورود به حساب فعال می‌شود.",
-            badge = "حالت آفلاین",
-            speak = false
-        )
     }
 
     private fun observeEngineFlows() {

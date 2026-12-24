@@ -70,6 +70,7 @@ fun CommandsSettingsScreen(
     onSensitivityChange: (Float) -> Unit,
     onRunSampleCommand: (String) -> Unit,
     onInstallVoiceData: () -> Unit,
+    onRecognitionSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val sampleCommands = listOf(
@@ -126,6 +127,24 @@ fun CommandsSettingsScreen(
                         Icon(Icons.Default.RecordVoiceOver, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
                         Text("بررسی و نصب دادهٔ صدای فارسی")
+                    }
+                    Text(
+                        "شنیدن فارسی (تبدیل گفتار به متن)",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        "این بخش موتور تشخیص گفتار گوشی را تنظیم می‌کند. اگر ارائه‌دهندهٔ گفتار، مدل فارسی آفلاین داشته باشد می‌توان آن را از تنظیمات همان سرویس دریافت کرد؛ پشتیبانی فارسی و آفلاین روی همهٔ گوشی‌ها یکسان نیست.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = onRecognitionSettings,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.GraphicEq, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("تنظیم موتور شنیدن و زبان فارسی")
                     }
                     val manufacturer = Build.MANUFACTURER.orEmpty().lowercase(Locale.ROOT)
                     val backgroundHint = when {

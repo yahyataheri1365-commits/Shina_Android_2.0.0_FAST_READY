@@ -437,7 +437,26 @@ class PersianVoiceEngine(private val context: Context) {
             }
 
             override fun onError(error: Int) {
-                if (partialCommandEmitted) return
+                if (partialCommandEmitted) {
+                    // A partial command cancels this recognizer before its final callback.
+                    // Recover the listening loop unless Shina is currently speaking.
+                    recognitionSessionActive = false
+                    _rmsLevel.value = 0f
+                    _partialText.value = ""
+                    val resumeMode = when {
+                        desiredHandsFreeConversation -> ListeningMode.LISTENING_COMMAND
+                        desiredContinuousWakeMode -> ListeningMode.WAITING_FOR_WAKE_WORD
+                        else -> null
+                    }
+                    if (resumeMode != null) {
+                        mainHandler.postDelayed({
+                            if (!_isSpeaking.value && _listeningMode.value == ListeningMode.IDLE) {
+                                startRecognitionInternal(resumeMode)
+                            }
+                        }, 900L)
+                    }
+                    return
+                }
                 recognitionSessionActive = false
                 _rmsLevel.value = 0f
                 _partialText.value = ""
