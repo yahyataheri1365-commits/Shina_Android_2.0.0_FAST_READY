@@ -359,6 +359,42 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
         speakAssistant("سلام عزیزم، خوش اومدی. شینا آمادهٔ شنیدن و همراهیته.")
     }
 
+    fun selectAiProvider(providerId: String) {
+        val state = _uiState.value
+        if (!state.canChooseAiProvider) return
+        if (providerId != "auto" && state.availableAiProviders.none { it.id == providerId }) return
+        _uiState.update { it.copy(selectedAiProviderId = providerId) }
+        viewModelScope.launch {
+            runCatching { settingsRepository.saveSelectedAiProviderId(providerId) }
+                .onFailure { Log.w(TAG, "Could not save selected AI provider", it) }
+        }
+    }
+
+    fun refreshAiProviders() {
+        if (!_uiState.value.isServerConnected) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingAiProviders = true) }
+            try {
+                val catalog = aiRepository.fetchProviders()
+                val saved = settingsRepository.selectedAiProviderIdFlow.first()
+                val selected = if (catalog.canChooseProvider && catalog.providers.any { it.id == saved }) saved else "auto"
+                _uiState.update {
+                    it.copy(
+                        availableAiProviders = catalog.providers,
+                        canChooseAiProvider = catalog.canChooseProvider,
+                        selectedAiProviderId = selected,
+                        isLoadingAiProviders = false
+                    )
+                }
+                settingsRepository.saveSelectedAiProviderId(selected)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w(TAG, "Could not refresh Shina provider catalog", error)
+                _uiState.update { it.copy(isLoadingAiProviders = false) }
+            }
+        }
+    }
     fun openServerLoginDialog() {
         _uiState.update { it.copy(showServerLoginDialog = true, serverLoginError = null) }
     }
@@ -422,6 +458,7 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
                 if (_uiState.value.settings.voiceReplyEnabled) {
                     speakAssistant("آفرین جیگر، وارد شدی. ❤️ حالا لطفاً اجازه میکروفون رو فعال کن تا صدات رو بشنوم و بتونیم با هم صحبت کنیم. دسترسی‌های مخاطبین، دوربین و مکان رو هم فقط وقتی از اون قابلیت‌ها استفاده کنی، جداگانه ازت می‌پرسم.")
                 }
+                refreshAiProviders()
             } catch (e: Exception) {
                 Log.e(TAG, "Shina SMS OTP verification failed", e)
                 _uiState.update {
@@ -910,9 +947,10 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
                     .filter { (a, b) -> a.isUser && !b.isUser }
                     .map { (a, b) -> a.text to b.text }
 
-                val parsed = aiRepository.processCommand(trimmed, historyPairs)
+                val providerId = _uiState.value.selectedAiProviderId
+                val parsed = aiRepository.processCommand(trimmed, historyPairs, providerId)
                 _uiState.update { it.copy(aiState = AiCallState.Idle) }
-                executeParsedResponse(parsed.action, parsed.target, parsed.replyFa, parsed.content)
+                executeParsedResponse(parsed.action, parsed.target, parsed.replyFa, parsed.content, parsed.providerName, parsed.model)
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "AI command timed out", e)
                 val msg = "زمان پاسخ‌گویی هوش مصنوعی به پایان رسید. لطفاً دوباره تلاش کنید."
@@ -940,7 +978,9 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
         action: ShinaIntentAction,
         target: String?,
         aiReplyFa: String,
-        content: String? = null
+        content: String? = null,
+        providerName: String? = null,
+        model: String? = null
     ) {
         when (action) {
             ShinaIntentAction.WAKE_GREETING -> {
@@ -1067,7 +1107,9 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             ShinaIntentAction.CHAT -> {
-                appendAssistantMessage(aiReplyFa, badge = "هوش مصنوعی", speak = true)
+                val providerBadge = listOfNotNull(providerName, model?.takeIf { it.isNotBlank() })
+                    .distinct().joinToString(" · ").take(48).ifBlank { "هوش مصنوعی" }
+                appendAssistantMessage(aiReplyFa, badge = providerBadge, speak = true)
             }
         }
     }
