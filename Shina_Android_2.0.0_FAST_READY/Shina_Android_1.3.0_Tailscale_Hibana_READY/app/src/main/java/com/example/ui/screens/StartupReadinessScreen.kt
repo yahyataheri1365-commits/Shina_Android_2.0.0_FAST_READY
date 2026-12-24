@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -55,20 +54,21 @@ fun StartupReadinessScreen(
                 fontWeight = FontWeight.SemiBold
             )
             Spacer(Modifier.height(26.dp))
-            Surface(
-                modifier = Modifier.fillMaxWidth().height(9.dp).clip(CircleShape),
-                color = Color(0xFF18364A),
-                content = {}
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(9.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF18364A)),
+                contentAlignment = Alignment.CenterStart
             ) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth(progress.coerceIn(0f, 1f))
-                            .height(9.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFF35C7D8))
-                    )
-                }
+                Box(
+                    Modifier
+                        .fillMaxWidth(progress.coerceIn(0f, 1f))
+                        .height(9.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF35C7D8))
+                )
             }
             Spacer(Modifier.height(14.dp))
             Text(
