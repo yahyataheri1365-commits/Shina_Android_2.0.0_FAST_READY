@@ -28,6 +28,8 @@ enum class ShinaIntentAction {
     STOP_MUSIC,
     VOLUME_UP,
     VOLUME_DOWN,
+    NEXT_TRACK,
+    PREVIOUS_TRACK,
     CALL_CONTACT,
     SEND_MESSAGE,
     OPEN_APP,
@@ -238,6 +240,8 @@ class ShinaAiRepository(context: Context) {
             ShinaIntentAction.STOP_MUSIC,
             ShinaIntentAction.VOLUME_UP,
             ShinaIntentAction.VOLUME_DOWN,
+            ShinaIntentAction.NEXT_TRACK,
+            ShinaIntentAction.PREVIOUS_TRACK,
             ShinaIntentAction.OPEN_APP,
             ShinaIntentAction.TORCH_ON,
             ShinaIntentAction.TORCH_OFF,
@@ -280,6 +284,13 @@ class ShinaAiRepository(context: Context) {
         }
         if (mentionsMusicVolume && hasAny(listOf("کم", "کمتر", "پایین", "آهسته‌تر"))) {
             return result(ShinaIntentAction.VOLUME_DOWN, reply = "صدای موسیقی را کمتر می‌کنم.")
+        }
+
+        if (hasAny(listOf("آهنگ بعدی", "موزیک بعدی", "موسیقی بعدی", "بعدی رو بذار", "بعدی رو بزار"))) {
+            return result(ShinaIntentAction.NEXT_TRACK, reply = "به آهنگ بعدی می‌روم.")
+        }
+        if (hasAny(listOf("آهنگ قبلی", "موزیک قبلی", "موسیقی قبلی", "قبلی رو بذار", "قبلی رو بزار"))) {
+            return result(ShinaIntentAction.PREVIOUS_TRACK, reply = "به آهنگ قبلی برمی‌گردم.")
         }
         if (hasAny(listOf("موزیک", "موسیقی", "آهنگ")) &&
             hasAny(listOf("پخش", "بذار", "بگذار", "اجرا کن", "میخوام", "می خوام", "می خواهم", "می‌خوام", "می‌خواهم", "بزن", "پخش کن"))) {
