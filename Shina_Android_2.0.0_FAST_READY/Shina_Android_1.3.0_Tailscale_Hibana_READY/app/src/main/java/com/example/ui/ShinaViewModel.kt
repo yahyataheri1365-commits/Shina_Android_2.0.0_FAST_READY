@@ -102,7 +102,7 @@ data class ShinaUiState(
     val isDrowsyAlarmActive: Boolean = false,
     val settings: ShinaSettings = ShinaSettings(),
     val isServerConnected: Boolean = false,
-    val showServerLoginDialog: Boolean = false,
+    val showServerLoginDialog: Boolean = true,
     val serverLoginLoading: Boolean = false,
     val serverLoginError: String? = null,
     val serverLoginInfo: String? = null,

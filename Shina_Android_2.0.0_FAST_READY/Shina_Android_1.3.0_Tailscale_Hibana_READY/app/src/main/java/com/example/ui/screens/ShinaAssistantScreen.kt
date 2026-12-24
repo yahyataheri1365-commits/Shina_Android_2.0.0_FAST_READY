@@ -360,6 +360,31 @@ fun ShinaAssistantScreen(
             }
         }
     }
+
+    uiState.pendingContactChoice?.let { pending ->
+        AlertDialog(
+            onDismissRequest = onCancelContactChoice,
+            title = { Text("انتخاب مخاطب") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("چند مخاطب با این نام وجود دارد. شخص درست را انتخاب کن:")
+                    pending.candidates.forEach { candidate ->
+                        TextButton(
+                            onClick = { onChooseContact(candidate) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.Start) {
+                                Text(candidate.displayName, fontWeight = FontWeight.SemiBold)
+                                Text(candidate.phoneNumber, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = onCancelContactChoice) { Text("لغو") } }
+        )
+    }
+
 }
 
 
@@ -574,41 +599,16 @@ private fun ChatMessageBubble(message: ChatMessage) {
                         color = if (message.isUser) ShinaIndigo else ShinaCyan
                     )
                     if (!message.actionBadge.isNullOrBlank()) {
-                        Text("• ${message.actionBadge}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "• ${message.actionBadge}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
                 Spacer(Modifier.height(3.dp))
                 Text(message.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
             }
         }
-      }
-
-    uiState.pendingContactChoice?.let { pending ->
-        AlertDialog(
-            onDismissRequest = onCancelContactChoice,
-            title = { Text("انتخاب مخاطب") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("چند مخاطب با این نام وجود دارد. شخص درست را انتخاب کن:")
-                    pending.candidates.forEach { candidate ->
-                        TextButton(
-                            onClick = { onChooseContact(candidate) },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalAlignment = Alignment.Start
-                            ) {
-                                Text(candidate.displayName, fontWeight = FontWeight.SemiBold)
-                                Text(candidate.phoneNumber, style = MaterialTheme.typography.labelSmall)
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = onCancelContactChoice) { Text("لغو") }
-            }
-        )
     }
 }

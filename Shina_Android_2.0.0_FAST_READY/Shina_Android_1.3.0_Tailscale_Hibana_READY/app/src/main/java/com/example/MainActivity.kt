@@ -60,7 +60,7 @@ import com.example.ui.ShinaViewModel
 import com.example.ui.screens.CommandsSettingsScreen
 import com.example.ui.screens.DrivingGuardScreen
 import com.example.ui.screens.ShinaAssistantScreen
-import com.example.ui.screens.ActivationGate
+import com.example.ui.screens.PhoneLoginScreen
 import com.example.ui.theme.ShinaCardSurface
 import com.example.ui.theme.ShinaCyan
 import com.example.ui.theme.ShinaCyanContainer
@@ -78,9 +78,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             ShinaTheme {
-                ActivationGate {
-                    ShinaRootApp()
-                }
+                ShinaRootApp()
             }
         }
     }
@@ -98,8 +96,8 @@ fun ShinaRootApp(
     var serverOtpCode by remember { mutableStateOf("") }
     var otpResendSeconds by remember { mutableStateOf(0) }
 
-    LaunchedEffect(Unit) {
-        viewModel.speakWelcomeGreeting()
+    LaunchedEffect(uiState.showServerLoginDialog) {
+        if (!uiState.showServerLoginDialog) viewModel.speakWelcomeGreeting()
     }
 
     LaunchedEffect(uiState.serverLoginInfo) {
@@ -249,6 +247,34 @@ fun ShinaRootApp(
         viewModel.selectTab(ShinaTab.ASSISTANT)
     }
 
+    if (uiState.showServerLoginDialog) {
+        PhoneLoginScreen(
+            phone = serverPhone,
+            otpCode = serverOtpCode,
+            otpSent = uiState.serverOtpSent,
+            isLoading = uiState.serverLoginLoading,
+            infoMessage = uiState.serverLoginInfo,
+            errorMessage = uiState.serverLoginError,
+            resendSeconds = otpResendSeconds,
+            onPhoneChange = { serverPhone = it },
+            onOtpChange = { serverOtpCode = it },
+            onRequestOtp = { viewModel.requestServerOtp(serverPhone) },
+            onVerifyOtp = { viewModel.verifyServerOtp(serverPhone, serverOtpCode) },
+            onResendOtp = {
+                serverOtpCode = ""
+                viewModel.requestServerOtp(serverPhone)
+            },
+            onChangePhone = {
+                serverOtpCode = ""
+                viewModel.resetServerOtp()
+            },
+            onContinueOffline = {
+                serverOtpCode = ""
+                viewModel.resetServerOtp()
+                viewModel.dismissServerLoginDialog()
+            }
+        )
+    } else {
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
@@ -421,160 +447,5 @@ fun ShinaRootApp(
         }
     }
 
-    if (uiState.showServerLoginDialog) {
-        AlertDialog(
-            onDismissRequest = {
-                viewModel.dismissServerLoginDialog()
-                serverOtpCode = ""
-                viewModel.resetServerOtp()
-            },
-            title = { Text("ورود پیامکی به حساب شینا") },
-            text = {
-                androidx.compose.foundation.layout.Column {
-                    Text("شماره موبایل خود را وارد کنید تا کد شش‌رقمی ورود از سرور شینا برایتان ارسال شود.")
-                    Text("اگر این شماره هنوز حسابی نداشته باشد، پس از تأیید شماره یک حساب عادی ساخته می‌شود.", style = MaterialTheme.typography.bodySmall)
-                    Text("اتصال سرور از طریق اینترنت عمومی شینا انجام می‌شود؛ برای این آدرس نیازی به روشن بودن Tailscale گوشی نیست.", style = MaterialTheme.typography.bodySmall)
-                    Text("shina.tail968d27.ts.net", style = MaterialTheme.typography.labelSmall)
-                    OutlinedTextField(
-                        value = serverPhone,
-                        onValueChange = { serverPhone = it },
-                        label = { Text("شماره موبایل حساب شینا") },
-                        placeholder = { Text("0912…") },
-                        singleLine = true,
-                        enabled = !uiState.serverLoginLoading && !uiState.serverOtpSent
-                    )
-                    if (uiState.serverOtpSent) {
-                        OutlinedTextField(
-                            value = serverOtpCode,
-                            onValueChange = {
-                                serverOtpCode = it.filter { ch ->
-                                    ch.isDigit() || ch in '۰'..'۹' || ch in '٠'..'٩'
-                                }.take(6)
-                            },
-                            label = { Text("کد تأیید پیامکی") },
-                            singleLine = true,
-                            enabled = !uiState.serverLoginLoading
-                        )
-                        TextButton(
-                            enabled = !uiState.serverLoginLoading && otpResendSeconds == 0,
-                            onClick = {
-                                serverOtpCode = ""
-                                viewModel.requestServerOtp(serverPhone)
-                            }
-                        ) {
-                            Text(
-                                if (otpResendSeconds > 0) "ارسال دوباره کد (${otpResendSeconds} ثانیه)"
-                                else "ارسال دوباره کد"
-                            )
-                        }
-                    }
-                    if (!uiState.serverLoginInfo.isNullOrBlank()) {
-                        Text(
-                            text = uiState.serverLoginInfo.orEmpty(),
-                            color = ShinaCyan,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                    if (!uiState.serverLoginError.isNullOrBlank()) {
-                        Text(
-                            text = uiState.serverLoginError.orEmpty(),
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    enabled = !uiState.serverLoginLoading && if (uiState.serverOtpSent) {
-                        serverOtpCode.length == 6
-                    } else {
-                        serverPhone.trim().length >= 8
-                    },
-                    onClick = {
-                        if (uiState.serverOtpSent) {
-                            viewModel.verifyServerOtp(serverPhone, serverOtpCode)
-                        } else {
-                            viewModel.requestServerOtp(serverPhone)
-                        }
-                    }
-                ) {
-                    if (uiState.serverLoginLoading) CircularProgressIndicator()
-                    else Text(if (uiState.serverOtpSent) "تأیید کد و ورود" else "ارسال کد پیامکی")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    enabled = !uiState.serverLoginLoading,
-                    onClick = {
-                        viewModel.dismissServerLoginDialog()
-                        serverOtpCode = ""
-                        viewModel.resetServerOtp()
-                    }
-                ) { Text("فعلاً استفاده آفلاین") }
-            }
-        )
-    }
-
-    uiState.pendingContactChoice?.let { pending ->
-        AlertDialog(
-            onDismissRequest = { viewModel.cancelContactChoice() },
-            title = { Text("انتخاب مخاطب") },
-            text = {
-                androidx.compose.foundation.layout.Column {
-                    Text("چند مخاطب مشابه پیدا شد. شخص درست را انتخاب کن:")
-                    pending.candidates.forEach { candidate ->
-                        TextButton(
-                            onClick = { viewModel.chooseContact(candidate) },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            androidx.compose.foundation.layout.Column(Modifier.fillMaxWidth()) {
-                                Text(candidate.displayName, style = MaterialTheme.typography.titleSmall)
-                                Text(candidate.phoneNumber, style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = { viewModel.cancelContactChoice() }) { Text("لغو") } }
-        )
-    }
-
-    uiState.pendingCallConfirmation?.let { pending ->
-        AlertDialog(
-            onDismissRequest = { viewModel.cancelPendingCall() },
-            title = { Text("تأیید تماس") },
-            text = {
-                Text("مخاطب: ${pending.displayName}\nشماره: ${pending.phoneNumber}\n\nآیا شماره‌گیر را باز کنم؟ تماس فقط پس از زدن دکمهٔ تماس در برنامهٔ تلفن آغاز می‌شود.")
-            },
-            confirmButton = {
-                Button(onClick = { viewModel.confirmPendingCall() }) { Text("بله، ادامه بده") }
-            },
-            dismissButton = {
-                TextButton(onClick = { viewModel.cancelPendingCall() }) { Text("لغو") }
-            }
-        )
-    }
-
-    uiState.pendingSmsConfirmation?.let { pending ->
-        AlertDialog(
-            onDismissRequest = { viewModel.cancelPendingSms() },
-            title = { Text("تأیید پیامک") },
-            text = {
-                androidx.compose.foundation.layout.Column {
-                    Text("گیرنده: ${pending.displayName}\nشماره: ${pending.phoneNumber}")
-                    Text("متن پیام:", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp))
-                    Text(pending.messageText, style = MaterialTheme.typography.bodyMedium)
-                    Text("پس از تأیید، برنامهٔ پیامک با متن آماده باز می‌شود؛ ارسال نهایی با دکمهٔ گوشی انجام می‌شود.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 10.dp))
-                }
-            },
-            confirmButton = {
-                Button(onClick = { viewModel.confirmPendingSms() }) { Text("تأیید و باز کردن پیامک") }
-            },
-            dismissButton = {
-                TextButton(onClick = { viewModel.cancelPendingSms() }) { Text("لغو") }
-            }
-        )
     }
 }
