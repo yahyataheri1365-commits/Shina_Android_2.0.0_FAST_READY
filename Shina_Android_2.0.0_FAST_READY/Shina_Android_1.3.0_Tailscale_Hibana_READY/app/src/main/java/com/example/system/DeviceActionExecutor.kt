@@ -689,6 +689,7 @@ class DeviceActionExecutor(private val context: Context) {
     companion object {
         private const val TAG = "DeviceActionExecutor"
         private const val EXTRA_SMS_OPERATION_ID = "com.example.extra.SMS_OPERATION_ID"
+        // Bound multipart sends to avoid accidental oversized messages.
         private const val MAX_SMS_PARTS = 10
 
         fun normalizePersian(text: String): String {
