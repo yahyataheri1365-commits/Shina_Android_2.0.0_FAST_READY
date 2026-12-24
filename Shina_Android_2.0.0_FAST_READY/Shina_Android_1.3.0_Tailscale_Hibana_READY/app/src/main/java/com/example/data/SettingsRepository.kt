@@ -16,7 +16,7 @@ private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(na
 enum class VoiceGender { FEMALE, MALE }
 
 data class ShinaSettings(
-    val wakeWordEnabled: Boolean = true,
+    val wakeWordEnabled: Boolean = false,
     val voiceReplyEnabled: Boolean = true,
     val alarmSoundEnabled: Boolean = true,
     val drowsinessThresholdSeconds: Float = 1.2f,
@@ -34,7 +34,7 @@ class SettingsRepository(private val context: Context) {
 
     val settingsFlow: Flow<ShinaSettings> = context.dataStore.data.map { prefs ->
         ShinaSettings(
-            wakeWordEnabled = prefs[Keys.WAKE_WORD_ENABLED] ?: true,
+            wakeWordEnabled = prefs[Keys.WAKE_WORD_ENABLED] ?: false,
             voiceReplyEnabled = prefs[Keys.VOICE_REPLY_ENABLED] ?: true,
             alarmSoundEnabled = prefs[Keys.ALARM_SOUND_ENABLED] ?: true,
             drowsinessThresholdSeconds = (prefs[Keys.DROWSINESS_THRESHOLD_SEC] ?: 1.2f)
