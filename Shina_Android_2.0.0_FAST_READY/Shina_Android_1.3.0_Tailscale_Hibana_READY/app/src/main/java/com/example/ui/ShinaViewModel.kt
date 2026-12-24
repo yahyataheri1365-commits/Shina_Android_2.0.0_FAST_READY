@@ -651,7 +651,42 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
         return true
     }
 
-    fun submitUserInput(rawText: String, fromVoice: Boolean = false) {
+    private fun normalizeShortcutPhrase(rawText: String): String {
+        var value = DeviceActionExecutor.normalizePersian(rawText).lowercase()
+            .replace("‌", " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        value = value.removePrefix("شینا ").trim()
+        return value
+    }
+
+    /** Accept explicit teaching syntax with a spoken/punctuated boundary between trigger and action. */
+    private fun parseTeachRequest(rawText: String): Pair<String, String>? {
+        val text = normalizeShortcutPhrase(rawText)
+        val prefix = "(?:لطفا\\s+)?(?:یاد بگیر|یادت بده|آموزش بده|به خاطر بسپار)\\s+(?:که\\s+)?(?:هر وقت\\s+)?وقتی\\s+"
+        val patterns = listOf(
+            Regex("""^${prefix}(?:به من )?(?:گفتم|بگم|بگویم|میگم|می گم)\s+(.+?)\s*[،,:]\s*(.+)$"""),
+            Regex("""^${prefix}(.+?)\s+(?:بهت )?(?:گفتم|بگم|بگویم|میگم|می گم)\s*[،,:]\s*(.+)$""")
+        )
+        val match = patterns.firstNotNullOfOrNull { it.find(text) } ?: return null
+        val trigger = normalizeShortcutPhrase(match.groupValues[1])
+        var action = match.groupValues[2].trim()
+        action = action.replace(Regex("^(?:این کار رو انجام بده|این کار را انجام بده|انجام بده|اجرا کن)\\s*"), "").trim()
+        return if (trigger.isNotBlank() && action.isNotBlank()) trigger to action else null
+    }
+
+    private suspend fun saveTaughtVoiceCommand(trigger: String, action: String): Boolean {
+        val normalizedTrigger = normalizeShortcutPhrase(trigger)
+        if (normalizedTrigger.length !in 2..40 || normalizedTrigger.startsWith("شینا")) return false
+        val reserved = listOf("متوقف شو", "دیگه گوش نده", "با تو نیستم", "با شما نیستم", "شینا")
+        if (reserved.any { normalizedTrigger == it || normalizedTrigger.contains(it) }) return false
+        if (action.length !in 2..100 || !aiRepository.supportsOfflineShortcutCommand(action)) return false
+        settingsRepository.saveCustomVoiceCommand(normalizedTrigger, action)
+        customVoiceCommands = customVoiceCommands + (normalizedTrigger to action)
+        voiceEngine.setLearnedQuickPhrases(customVoiceCommands.keys.toList())
+        return true
+    }
+    fun submitUserInput(rawText: String, fromVoice: Boolean = false, allowLearnedShortcut: Boolean = true) {
         val trimmed = rawText.trim()
         if (trimmed.isEmpty()) return
 
@@ -686,6 +721,36 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
             appendAssistantMessage("باشه.", badge = "شنیدن متوقف شد", speak = true)
             return
         }
+        if (allowLearnedShortcut) {
+            val training = parseTeachRequest(trimmed)
+            if (training != null) {
+                viewModelScope.launch {
+                    val saved = runCatching { saveTaughtVoiceCommand(training.first, training.second) }.getOrDefault(false)
+                    if (saved) {
+                        appendAssistantMessage("یاد گرفتم. از این به بعد وقتی بگویی «${training.first}»، فرمان «${training.second}» را روی همین گوشی اجرا می‌کنم.",
+                            badge = "آموزش فرمان",
+                            speak = fromVoice
+                        )
+                    } else {
+                        appendAssistantMessage("این فرمان برای آموزش محلی پشتیبانی نمی‌شود. فعلاً فقط فرمان‌های امن گوشی مثل موسیقی، صدا، چراغ‌قوه، بازکردن برنامه و حالت رانندگی قابل ذخیره‌اند.",
+                            badge = "آموزش ناموفق",
+                            speak = fromVoice
+                        )
+                    }
+                }
+                return
+            }
+
+            val shortcutText = normalizeShortcutPhrase(trimmed)
+            val learnedAction = customVoiceCommands.entries.firstOrNull { (trigger, _) ->
+                shortcutText == trigger || shortcutText.endsWith(" $trigger")
+            }?.value
+            if (learnedAction != null) {
+                submitUserInput(learnedAction, fromVoice = fromVoice, allowLearnedShortcut = false)
+                return
+            }
+        }
+
 
         // Keep simple hardware/media controls functional when the phone has no internet.
         if (handleLocalDeviceCommand(trimmed, normalized, fromVoice)) return
