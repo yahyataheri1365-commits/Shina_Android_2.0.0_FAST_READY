@@ -637,7 +637,12 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
                 badge = "آهنگ قبلی"
             }
             else -> {
-                result = actionExecutor.playMusic()
+                var queryText = normalized
+                listOf("شینا", "لطفا", "لطفاً", "یک", "یه", "برام", "برای من", "آهنگ", "موزیک", "موسیقی", "پخش", "بذار", "بزار", "شروع", "کن", "میخوام", "می خواهم", "می‌خوام").forEach { noise ->
+                    queryText = queryText.replace(Regex("(?:^|\\s)${Regex.escape(noise)}(?=\\s|$)"), " ")
+                }
+                val musicQuery = queryText.replace(Regex("\\s+"), " ").trim().takeIf { it.length >= 2 }
+                result = actionExecutor.playMusic(musicQuery)
                 badge = "موزیک"
             }
         }
@@ -911,6 +916,14 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
             ShinaIntentAction.VOLUME_DOWN -> {
                 val result = actionExecutor.adjustMusicVolume(increase = false)
                 appendAssistantMessage(result.messageFa, badge = "صدای موسیقی", speak = true)
+            }
+            ShinaIntentAction.NEXT_TRACK -> {
+                val result = actionExecutor.skipToNextTrack()
+                appendAssistantMessage(result.messageFa, badge = "آهنگ بعدی", speak = true)
+            }
+            ShinaIntentAction.PREVIOUS_TRACK -> {
+                val result = actionExecutor.skipToPreviousTrack()
+                appendAssistantMessage(result.messageFa, badge = "آهنگ قبلی", speak = true)
             }
             ShinaIntentAction.CALL_CONTACT -> {
                 val contactName = target?.takeIf { it.isNotBlank() }
