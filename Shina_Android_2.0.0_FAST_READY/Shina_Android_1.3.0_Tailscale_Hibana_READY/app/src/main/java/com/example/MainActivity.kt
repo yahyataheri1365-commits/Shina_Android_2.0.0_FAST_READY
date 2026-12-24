@@ -61,6 +61,7 @@ import com.example.ui.screens.CommandsSettingsScreen
 import com.example.ui.screens.DrivingGuardScreen
 import com.example.ui.screens.ShinaAssistantScreen
 import com.example.ui.screens.PhoneLoginScreen
+import com.example.ui.screens.StartupReadinessScreen
 import com.example.ui.theme.ShinaCardSurface
 import com.example.ui.theme.ShinaCyan
 import com.example.ui.theme.ShinaCyanContainer
@@ -96,8 +97,10 @@ fun ShinaRootApp(
     var serverOtpCode by remember { mutableStateOf("") }
     var otpResendSeconds by remember { mutableStateOf(0) }
 
-    LaunchedEffect(uiState.showServerLoginDialog) {
-        if (!uiState.showServerLoginDialog) viewModel.speakWelcomeGreeting()
+    LaunchedEffect(uiState.isBootstrapping, uiState.showServerLoginDialog) {
+        if (!uiState.isBootstrapping && !uiState.showServerLoginDialog) {
+            viewModel.speakWelcomeGreeting()
+        }
     }
 
     LaunchedEffect(uiState.serverLoginInfo) {
@@ -247,7 +250,13 @@ fun ShinaRootApp(
         viewModel.selectTab(ShinaTab.ASSISTANT)
     }
 
-    if (uiState.showServerLoginDialog) {
+    if (uiState.isBootstrapping) {
+        StartupReadinessScreen(
+            message = uiState.startupMessage,
+            progress = uiState.startupProgress,
+            onContinueOffline = { viewModel.continueStartupOffline() }
+        )
+    } else if (uiState.showServerLoginDialog) {
         PhoneLoginScreen(
             phone = serverPhone,
             otpCode = serverOtpCode,
@@ -271,7 +280,7 @@ fun ShinaRootApp(
             onContinueOffline = {
                 serverOtpCode = ""
                 viewModel.resetServerOtp()
-                viewModel.dismissServerLoginDialog()
+                viewModel.continueStartupOffline()
             }
         )
     } else {
@@ -362,6 +371,7 @@ fun ShinaRootApp(
                 onOrbClick = { viewModel.toggleListening() },
                 onWakeWordDemoClick = { viewModel.triggerWakeWordDemo() },
                 onSendTextCommand = { viewModel.submitUserInput(it) },
+                onProviderSelected = { viewModel.selectAiProvider(it) },
                 onCloudLoginClick = { viewModel.openServerLoginDialog() },
                 onToggleHandsFree = {
                     if (uiState.isHandsFreeConversationActive) {

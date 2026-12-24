@@ -45,6 +45,7 @@ class PersianVoiceEngine(private val context: Context) {
     private var pendingSpeech: Pair<String, Boolean>? = null
     private var speechRecognizer: SpeechRecognizer? = null
     private var recognitionSessionActive = false
+    @Volatile private var learnedQuickPhrases: List<String> = emptyList()
 
     private val _listeningMode = MutableStateFlow(ListeningMode.IDLE)
     val listeningMode: StateFlow<ListeningMode> = _listeningMode.asStateFlow()
@@ -151,6 +152,16 @@ class PersianVoiceEngine(private val context: Context) {
         selectedVoiceGender = gender
         mainHandler.post { applySelectedVoice() }
     }
+
+    /** Updates short user-taught triggers so clear learned commands can fire from partial speech. */
+    fun setLearnedQuickPhrases(phrases: List<String>) {
+        learnedQuickPhrases = phrases
+            .map { DeviceActionExecutor.normalizePersian(it).lowercase().trim() }
+            .filter { it.length >= 2 }
+            .distinct()
+            .take(40)
+    }
+
 
     fun isPersianTtsInitialized(): Boolean = ttsReady
 
@@ -366,6 +377,9 @@ class PersianVoiceEngine(private val context: Context) {
                         RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
                     )
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fa-IR")
+                    // Ask the installed recognition provider to prefer its local language model.
+                    // Providers may ignore this hint or may not have a Persian offline pack.
+                    putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
                     putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                     putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1400L)
                     putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 900L)
@@ -543,9 +557,13 @@ class PersianVoiceEngine(private val context: Context) {
             "موسیقی پخش کن", "یه آهنگ میخوام", "یک آهنگ میخوام",
             "یه موزیک میخوام", "یک موزیک میخوام",
             "با تو نیستم", "با شما نیستم", "متوقف شو",
-            "دیگه گوش نده", "توقف شنیدن"
+            "دیگه گوش نده", "توقف شنیدن", "شینا چیه", "شینا چی هستی", "تو کی هستی", "اسم تو چیه",
+            "صدای موسیقی رو زیاد کن", "صدای موسیقی را زیاد کن", "صدای موزیک رو زیاد کن",
+            "صدای آهنگ رو زیاد کن", "صدای موسیقی رو کم کن", "صدای موسیقی را کم کن",
+            "صدای موزیک رو کم کن", "صدای آهنگ رو کم کن"
         )
-        return phrases.any { normalized.contains(it) }
+        return phrases.any { normalized.contains(it) } ||
+            learnedQuickPhrases.any { learned -> normalized.contains(learned) }
     }
 
     private fun handleRecognizedText(rawText: String, mode: ListeningMode) {

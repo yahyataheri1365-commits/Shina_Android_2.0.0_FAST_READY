@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.ai.ShinaAiRepository
 import com.example.ai.ShinaIntentAction
 import com.example.ai.ShinaAuthenticationException
+import com.example.ai.ShinaProviderInfo
 import com.example.data.SettingsRepository
 import com.example.data.ShinaSettings
 import com.example.data.VoiceGender
@@ -30,10 +31,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 import kotlin.random.Random
 
@@ -88,7 +91,7 @@ data class ShinaUiState(
     val messages: List<ChatMessage> = listOf(
         ChatMessage(
             isUser = false,
-            text = "سلام جیگر، خوش اومدی عزیزم ❤️ اول شماره موبایلت رو وارد کن تا کد ورود برات بیاد و بریم مراحل بعد، خوشگلم.",
+            text = "سلام عزیزم، من شینا هستم. برای شروع آماده‌ام.",
             actionBadge = "آماده"
         )
     ),
@@ -101,7 +104,15 @@ data class ShinaUiState(
     val drowsinessMetrics: DrowsinessMetrics = DrowsinessMetrics(),
     val isDrowsyAlarmActive: Boolean = false,
     val settings: ShinaSettings = ShinaSettings(),
+    val isBootstrapping: Boolean = true,
+    val startupMessage: String = "در حال آماده‌سازی شینا…",
+    val startupProgress: Float = 0.06f,
+    val isServerReachable: Boolean = false,
     val isServerConnected: Boolean = false,
+    val availableAiProviders: List<ShinaProviderInfo> = emptyList(),
+    val selectedAiProviderId: String = "auto",
+    val canChooseAiProvider: Boolean = false,
+    val isLoadingAiProviders: Boolean = false,
     val showServerLoginDialog: Boolean = true,
     val serverLoginLoading: Boolean = false,
     val serverLoginError: String? = null,
@@ -120,6 +131,7 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
     val uiState: StateFlow<ShinaUiState> = _uiState.asStateFlow()
 
     private var alarmLocked = false
+    @Volatile private var customVoiceCommands: Map<String, String> = emptyMap()
     private val pendingSmsRecipients = mutableMapOf<String, String>()
     private var remoteTtsPlayer: MediaPlayer? = null
     private var remoteTtsFile: File? = null
@@ -128,10 +140,132 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
         observeEngineFlows()
         observeVoiceEvents()
         observeSmsResults()
+        observeLearnedVoiceCommands()
+        runStartupBootstrap()
+    }
+
+    private fun observeLearnedVoiceCommands() {
         viewModelScope.launch {
-            val connected = runCatching { aiRepository.hasServerSession() }.getOrDefault(false)
-            _uiState.update { it.copy(isServerConnected = connected, showServerLoginDialog = !connected) }
+            settingsRepository.customVoiceCommandsFlow.collect { commands ->
+                customVoiceCommands = commands
+                voiceEngine.setLearnedQuickPhrases(commands.keys.toList())
+            }
         }
+    }
+
+    /**
+     * Startup checks local preferences, cached sign-in and backend health.
+     * It does not claim to download models or music files; no such catalog API is configured.
+     */
+    private fun runStartupBootstrap() {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isBootstrapping = true,
+                    startupMessage = "در حال بارگیری تنظیمات و آماده‌سازی صدا…",
+                    startupProgress = 0.18f
+                )
+            }
+
+            val settings = runCatching { settingsRepository.settingsFlow.first() }
+                .getOrDefault(ShinaSettings())
+            voiceEngine.setVoiceGender(settings.voiceGender)
+            val storedCommands = runCatching { settingsRepository.customVoiceCommandsFlow.first() }
+                .getOrDefault(emptyMap())
+            customVoiceCommands = storedCommands
+            voiceEngine.setLearnedQuickPhrases(storedCommands.keys.toList())
+
+            _uiState.update {
+                it.copy(
+                    settings = settings,
+                    startupMessage = "در حال بررسی نشست ذخیره‌شده…",
+                    startupProgress = 0.42f
+                )
+            }
+            val cachedSession = runCatching { aiRepository.hasCachedSession() }.getOrDefault(false)
+
+            _uiState.update {
+                it.copy(
+                    startupMessage = "در حال بررسی اتصال امن به سرور شینا…",
+                    startupProgress = 0.68f
+                )
+            }
+            val serverReachable = withTimeoutOrNull(4_000L) {
+                aiRepository.checkServerHealth()
+            } ?: false
+
+            val hasSession = if (cachedSession) {
+                if (serverReachable) {
+                    withTimeoutOrNull(4_000L) {
+                        aiRepository.hasServerSession()
+                    } ?: true
+                } else {
+                    true
+                }
+            } else {
+                false
+            }
+
+            val savedProviderId = runCatching { settingsRepository.selectedAiProviderIdFlow.first() }.getOrDefault("auto")
+            val providerCatalog = if (serverReachable && hasSession) {
+                try {
+                    withTimeoutOrNull(4_500L) { aiRepository.fetchProviders() }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    Log.w(TAG, "Could not load Shina provider catalog during startup", error)
+                    null
+                }
+            } else null
+            val providers = providerCatalog?.providers.orEmpty()
+            val canChooseProvider = providerCatalog?.canChooseProvider == true
+            val selectedProviderId = when {
+                !canChooseProvider -> "auto"
+                savedProviderId == "auto" -> "auto"
+                providers.any { it.id == savedProviderId } -> savedProviderId
+                else -> "auto"
+            }
+
+            if (!_uiState.value.isBootstrapping) return@launch
+
+            _uiState.update {
+                it.copy(
+                    isBootstrapping = false,
+                    startupProgress = 1f,
+                    startupMessage = when {
+                        serverReachable && hasSession -> "اتصال و تنظیمات آماده است."
+                        serverReachable -> "سرور در دسترس است؛ ورود به حساب لازم است."
+                        hasSession -> "اینترنت در دسترس نیست؛ حالت محلی فعال می‌شود."
+                        else -> "آماده‌سازی محلی انجام شد؛ برای چت آنلاین می‌توانی وارد شوی."
+                    },
+                    isServerReachable = serverReachable,
+                    isServerConnected = serverReachable && hasSession,
+                    availableAiProviders = providers,
+                    selectedAiProviderId = selectedProviderId,
+                    canChooseAiProvider = canChooseProvider,
+                    isLoadingAiProviders = false,
+                    showServerLoginDialog = !hasSession
+                )
+            }
+        }
+    }
+
+    fun continueStartupOffline() {
+        _uiState.update {
+            it.copy(
+                isBootstrapping = false,
+                isServerReachable = false,
+                isServerConnected = false,
+                showServerLoginDialog = false,
+                startupProgress = 1f,
+                startupMessage = "حالت آفلاین فعال است."
+            )
+        }
+        appendAssistantMessage(
+            "حالت آفلاین فعال شد. فرمان‌های محلی در دسترس‌اند؛ گفت‌وگوی آنلاین پس از اتصال اینترنت و ورود به حساب فعال می‌شود.",
+            badge = "حالت آفلاین",
+            speak = false
+        )
     }
 
     private fun observeEngineFlows() {
@@ -186,7 +320,11 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
                         handleWakeWordGreeting()
                     }
                     is VoiceEvent.CommandRecognized -> {
-                        submitUserInput(event.text, fromVoice = true)
+                        val spoken = DeviceActionExecutor.normalizePersian(event.text).lowercase().trim()
+                        val commandText = if (event.triggeredByWakeWord &&
+                            spoken in listOf("چیه", "چی هستی", "کی هستی", "اسم تو چیه", "خودت رو معرفی کن")
+                        ) "شینا $spoken" else event.text
+                        submitUserInput(commandText, fromVoice = true)
                     }
                     is VoiceEvent.Error -> {
                         if (_uiState.value.isHandsFreeConversationActive) {
@@ -218,9 +356,45 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun speakWelcomeGreeting() {
-        speakAssistant("سلام جیگر، خوش اومدی عزیزم. ❤️ اول شماره موبایلت رو وارد کن تا کد ورود برات بیاد و بریم مراحل بعد، خوشگلم.")
+        speakAssistant("سلام عزیزم، خوش اومدی. شینا آمادهٔ شنیدن و همراهیته.")
     }
 
+    fun selectAiProvider(providerId: String) {
+        val state = _uiState.value
+        if (!state.canChooseAiProvider) return
+        if (providerId != "auto" && state.availableAiProviders.none { it.id == providerId }) return
+        _uiState.update { it.copy(selectedAiProviderId = providerId) }
+        viewModelScope.launch {
+            runCatching { settingsRepository.saveSelectedAiProviderId(providerId) }
+                .onFailure { Log.w(TAG, "Could not save selected AI provider", it) }
+        }
+    }
+
+    fun refreshAiProviders() {
+        if (!_uiState.value.isServerConnected) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingAiProviders = true) }
+            try {
+                val catalog = aiRepository.fetchProviders()
+                val saved = settingsRepository.selectedAiProviderIdFlow.first()
+                val selected = if (catalog.canChooseProvider && catalog.providers.any { it.id == saved }) saved else "auto"
+                _uiState.update {
+                    it.copy(
+                        availableAiProviders = catalog.providers,
+                        canChooseAiProvider = catalog.canChooseProvider,
+                        selectedAiProviderId = selected,
+                        isLoadingAiProviders = false
+                    )
+                }
+                settingsRepository.saveSelectedAiProviderId(selected)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w(TAG, "Could not refresh Shina provider catalog", error)
+                _uiState.update { it.copy(isLoadingAiProviders = false) }
+            }
+        }
+    }
     fun openServerLoginDialog() {
         _uiState.update { it.copy(showServerLoginDialog = true, serverLoginError = null) }
     }
@@ -284,6 +458,7 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
                 if (_uiState.value.settings.voiceReplyEnabled) {
                     speakAssistant("آفرین جیگر، وارد شدی. ❤️ حالا لطفاً اجازه میکروفون رو فعال کن تا صدات رو بشنوم و بتونیم با هم صحبت کنیم. دسترسی‌های مخاطبین، دوربین و مکان رو هم فقط وقتی از اون قابلیت‌ها استفاده کنی، جداگانه ازت می‌پرسم.")
                 }
+                refreshAiProviders()
             } catch (e: Exception) {
                 Log.e(TAG, "Shina SMS OTP verification failed", e)
                 _uiState.update {
@@ -318,6 +493,7 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
                 if (_uiState.value.settings.voiceReplyEnabled) {
                     speakAssistant("اتصال به سرور شینا موفق بود. بفرمایید.")
                 }
+                refreshAiProviders()
             } catch (e: Exception) {
                 Log.e(TAG, "Shina server login failed", e)
                 _uiState.update {
@@ -477,6 +653,11 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
             listOf("خاموش", "غیرفعال", "غیر فعال").any { it in normalized }
 
         val mentionsMusic = listOf("موزیک", "موسیقی", "آهنگ").any { it in normalized }
+        val mentionsVolume = listOf("صدا", "ولوم").any { it in normalized }
+        val wantsMusicVolumeUp = mentionsMusic && mentionsVolume &&
+            listOf("زیاد", "بیشتر", "بالا", "بلندتر").any { it in normalized }
+        val wantsMusicVolumeDown = mentionsMusic && mentionsVolume &&
+            listOf("کم", "کمتر", "پایین", "آهسته‌تر").any { it in normalized }
         val wantsMusicNext = listOf(
             "آهنگ بعدی", "موزیک بعدی", "موسیقی بعدی",
             "بعدی رو بذار", "بعدی رو بزار", "برو آهنگ بعد"
@@ -492,7 +673,8 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
         )
 
         if (!wantsFlashlightOn && !wantsFlashlightOff && !wantsMusicStop &&
-            !wantsMusicStart && !wantsMusicNext && !wantsMusicPrevious
+            !wantsMusicStart && !wantsMusicNext && !wantsMusicPrevious &&
+            !wantsMusicVolumeUp && !wantsMusicVolumeDown
         ) {
             return false
         }
@@ -511,6 +693,14 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
                 result = actionExecutor.setFlashlight(wantsFlashlightOn)
                 badge = "چراغ قوه"
             }
+            wantsMusicVolumeUp -> {
+                result = actionExecutor.adjustMusicVolume(increase = true)
+                badge = "صدای موسیقی"
+            }
+            wantsMusicVolumeDown -> {
+                result = actionExecutor.adjustMusicVolume(increase = false)
+                badge = "صدای موسیقی"
+            }
             wantsMusicStop -> {
                 result = actionExecutor.stopBuiltInMusic()
                 badge = "موزیک"
@@ -524,7 +714,12 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
                 badge = "آهنگ قبلی"
             }
             else -> {
-                result = actionExecutor.playMusic()
+                var queryText = normalized
+                listOf("شینا", "لطفا", "لطفاً", "یک", "یه", "برام", "برای من", "آهنگ", "موزیک", "موسیقی", "پخش", "بذار", "بزار", "شروع", "کن", "میخوام", "می خواهم", "می‌خوام").forEach { noise ->
+                    queryText = queryText.replace(Regex("(?:^|\\s)${Regex.escape(noise)}(?=\\s|$)"), " ")
+                }
+                val musicQuery = queryText.replace(Regex("\\s+"), " ").trim().takeIf { it.length >= 2 }
+                result = actionExecutor.playMusic(musicQuery)
                 badge = "موزیک"
             }
         }
@@ -538,7 +733,81 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
         return true
     }
 
-    fun submitUserInput(rawText: String, fromVoice: Boolean = false) {
+    private fun normalizeShortcutPhrase(rawText: String): String {
+        var value = DeviceActionExecutor.normalizePersian(rawText).lowercase()
+            .replace("‌", " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        value = value.removePrefix("شینا ").trim()
+        return value
+    }
+
+    /** Accept explicit teaching syntax with a spoken/punctuated boundary between trigger and action. */
+    private fun parseTeachRequest(rawText: String): Pair<String, String>? {
+        val text = normalizeShortcutPhrase(rawText)
+        val prefix = "(?:لطفا\\s+)?(?:یاد بگیر|یادت بده|آموزش بده|به خاطر بسپار)\\s+(?:که\\s+)?(?:هر وقت\\s+)?وقتی\\s+"
+        val patterns = listOf(
+            Regex("""^${prefix}(?:به من )?(?:گفتم|بگم|بگویم|میگم|می گم)\s+(.+?)\s*[،,:]\s*(.+)$"""),
+            Regex("""^${prefix}(.+?)\s+(?:بهت )?(?:گفتم|بگم|بگویم|میگم|می گم)\s*[،,:]\s*(.+)$"""),
+            Regex("""^${prefix}(?:به من )?(?:گفتم|بگم|بگویم|میگم|می گم)\s+(.+?)\s+(?:بعدش|سپس|اون وقت|آن وقت)\s+(.+)$"""),
+            Regex("""^${prefix}(?:به من )?(?:گفتم|بگم|بگویم|میگم|می گم)\s+(.+?)\s+(?:این کار رو انجام بده|این کار را انجام بده|انجام بده|اجرا کن)\s+(.+)$""")
+        )
+        val match = patterns.firstNotNullOfOrNull { it.find(text) }
+        if (match != null) {
+            val trigger = normalizeShortcutPhrase(match.groupValues[1])
+            var action = match.groupValues[2].trim()
+            action = action.replace(Regex("^(?:این کار رو انجام بده|این کار را انجام بده|انجام بده|اجرا کن)\\s*"), "").trim()
+            if (trigger.isNotBlank() && action.isNotBlank()) return trigger to action
+        }
+
+        // Speech engines often omit punctuation; recognize a known safe command suffix.
+        val withoutDelimiter = Regex("""^${prefix}(?:به من )?(?:گفتم|بگم|بگویم|میگم|می گم)\s+(.+)$""")
+            .find(text)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        val knownActions = listOf(
+            "صدای موسیقی رو زیاد کن", "صدای موسیقی را زیاد کن", "صدای موسیقی رو کم کن", "صدای موسیقی را کم کن",
+            "چراغ قوه رو روشن کن", "چراغ قوه را روشن کن", "چراغ قوه رو خاموش کن", "چراغ قوه را خاموش کن",
+            "حالت رانندگی رو فعال کن", "حالت رانندگی را فعال کن",
+            "تلگرام رو باز کن", "اینستاگرام رو باز کن", "واتساپ رو باز کن", "نشان رو باز کن",
+            "آهنگ پخش کن", "موزیک پخش کن", "موسیقی پخش کن", "آهنگ بذار", "آهنگ بزار",
+            "آهنگ بعدی", "موزیک بعدی", "موسیقی بعدی", "آهنگ قبلی", "موزیک قبلی", "موسیقی قبلی"
+        )
+        val action = knownActions.firstOrNull { withoutDelimiter.endsWith(it) } ?: return null
+        val trigger = normalizeShortcutPhrase(withoutDelimiter.removeSuffix(action))
+        return if (trigger.isNotBlank()) trigger to action else null
+    }
+
+    private suspend fun saveTaughtVoiceCommand(trigger: String, action: String): Boolean {
+        val normalizedTrigger = normalizeShortcutPhrase(trigger)
+        if (normalizedTrigger.length !in 2..40 || normalizedTrigger.startsWith("شینا")) return false
+        val reserved = listOf("متوقف شو", "دیگه گوش نده", "با تو نیستم", "با شما نیستم", "شینا")
+        if (reserved.any { normalizedTrigger == it || normalizedTrigger.contains(it) }) return false
+        if (action.length !in 2..100 || !aiRepository.supportsOfflineShortcutCommand(action)) return false
+        settingsRepository.saveCustomVoiceCommand(normalizedTrigger, action)
+        customVoiceCommands = customVoiceCommands + (normalizedTrigger to action)
+        voiceEngine.setLearnedQuickPhrases(customVoiceCommands.keys.toList())
+        return true
+    }
+    private fun handleOfflineQuickReply(rawText: String, normalized: String, fromVoice: Boolean): Boolean {
+        val reply = when {
+            listOf("شینا چیه", "شینا چی هستی", "تو کی هستی", "اسم تو چیه", "خودت رو معرفی کن").any { normalized.contains(it) } ->
+                "من شینا هستم؛ دستیار هوشمند فارسی‌زبانت برای گفت‌وگو، فرمان‌های گوشی و همراهی روزانه. بعضی کارها را بدون اینترنت هم انجام می‌دهم."
+            listOf("ساعت چنده", "ساعت چند است", "الان ساعت چنده").any { normalized.contains(it) } -> {
+                val time = java.text.SimpleDateFormat("HH:mm", java.util.Locale("fa", "IR")).format(java.util.Date())
+                "الان ساعت $time است."
+            }
+            normalized == "سلام" || normalized == "سلام شینا" -> "سلام عزیزم، من اینجام. بگو چه کاری انجام بدم."
+            else -> null
+        } ?: return false
+        _uiState.update { state ->
+            state.copy(
+                aiState = AiCallState.Idle,
+                messages = (state.messages + ChatMessage(isUser = true, text = rawText)).takeLast(40)
+            )
+        }
+        appendAssistantMessage(reply, badge = "پاسخ سریع آفلاین", speak = fromVoice, listenNext = fromVoice)
+        return true
+    }
+    fun submitUserInput(rawText: String, fromVoice: Boolean = false, allowLearnedShortcut: Boolean = true) {
         val trimmed = rawText.trim()
         if (trimmed.isEmpty()) return
 
@@ -573,6 +842,38 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
             appendAssistantMessage("باشه.", badge = "شنیدن متوقف شد", speak = true)
             return
         }
+        if (allowLearnedShortcut) {
+            val training = parseTeachRequest(trimmed)
+            if (training != null) {
+                viewModelScope.launch {
+                    val saved = runCatching { saveTaughtVoiceCommand(training.first, training.second) }.getOrDefault(false)
+                    if (saved) {
+                        appendAssistantMessage("یاد گرفتم. از این به بعد وقتی بگویی «${training.first}»، فرمان «${training.second}» را روی همین گوشی اجرا می‌کنم.",
+                            badge = "آموزش فرمان",
+                            speak = fromVoice
+                        )
+                    } else {
+                        appendAssistantMessage("این فرمان برای آموزش محلی پشتیبانی نمی‌شود. فعلاً فقط فرمان‌های امن گوشی مثل موسیقی، صدا، چراغ‌قوه، بازکردن برنامه و حالت رانندگی قابل ذخیره‌اند.",
+                            badge = "آموزش ناموفق",
+                            speak = fromVoice
+                        )
+                    }
+                }
+                return
+            }
+
+            val shortcutText = normalizeShortcutPhrase(trimmed)
+            val learnedAction = customVoiceCommands.entries.firstOrNull { (trigger, _) ->
+                shortcutText == trigger || shortcutText.endsWith(" $trigger")
+            }?.value
+            if (learnedAction != null) {
+                submitUserInput(learnedAction, fromVoice = fromVoice, allowLearnedShortcut = false)
+                return
+            }
+        }
+
+        if (handleOfflineQuickReply(trimmed, normalized, fromVoice)) return
+
 
         // Keep simple hardware/media controls functional when the phone has no internet.
         if (handleLocalDeviceCommand(trimmed, normalized, fromVoice)) return
@@ -647,9 +948,10 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
                     .filter { (a, b) -> a.isUser && !b.isUser }
                     .map { (a, b) -> a.text to b.text }
 
-                val parsed = aiRepository.processCommand(trimmed, historyPairs)
+                val providerId = _uiState.value.selectedAiProviderId
+                val parsed = aiRepository.processCommand(trimmed, historyPairs, providerId)
                 _uiState.update { it.copy(aiState = AiCallState.Idle) }
-                executeParsedResponse(parsed.action, parsed.target, parsed.replyFa, parsed.content)
+                executeParsedResponse(parsed.action, parsed.target, parsed.replyFa, parsed.content, parsed.providerName, parsed.model)
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "AI command timed out", e)
                 val msg = "زمان پاسخ‌گویی هوش مصنوعی به پایان رسید. لطفاً دوباره تلاش کنید."
@@ -677,7 +979,9 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
         action: ShinaIntentAction,
         target: String?,
         aiReplyFa: String,
-        content: String? = null
+        content: String? = null,
+        providerName: String? = null,
+        model: String? = null
     ) {
         when (action) {
             ShinaIntentAction.WAKE_GREETING -> {
@@ -703,6 +1007,42 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
                 val res = actionExecutor.stopBuiltInMusic()
                 val text = if (res is DeviceActionResult.Success) res.messageFa else aiReplyFa
                 appendAssistantMessage(text, badge = "موزیک", speak = true)
+            }
+            ShinaIntentAction.VOLUME_UP -> {
+                val result = actionExecutor.adjustMusicVolume(increase = true)
+                val reply = when (result) {
+                    is DeviceActionResult.Success -> result.messageFa
+                    is DeviceActionResult.Failure -> result.messageFa
+                    is DeviceActionResult.NeedsPermission -> result.messageFa
+                }
+                appendAssistantMessage(reply, badge = "صدای موسیقی", speak = true)
+            }
+            ShinaIntentAction.VOLUME_DOWN -> {
+                val result = actionExecutor.adjustMusicVolume(increase = false)
+                val reply = when (result) {
+                    is DeviceActionResult.Success -> result.messageFa
+                    is DeviceActionResult.Failure -> result.messageFa
+                    is DeviceActionResult.NeedsPermission -> result.messageFa
+                }
+                appendAssistantMessage(reply, badge = "صدای موسیقی", speak = true)
+            }
+            ShinaIntentAction.NEXT_TRACK -> {
+                val result = actionExecutor.skipToNextTrack()
+                val reply = when (result) {
+                    is DeviceActionResult.Success -> result.messageFa
+                    is DeviceActionResult.Failure -> result.messageFa
+                    is DeviceActionResult.NeedsPermission -> result.messageFa
+                }
+                appendAssistantMessage(reply, badge = "آهنگ بعدی", speak = true)
+            }
+            ShinaIntentAction.PREVIOUS_TRACK -> {
+                val result = actionExecutor.skipToPreviousTrack()
+                val reply = when (result) {
+                    is DeviceActionResult.Success -> result.messageFa
+                    is DeviceActionResult.Failure -> result.messageFa
+                    is DeviceActionResult.NeedsPermission -> result.messageFa
+                }
+                appendAssistantMessage(reply, badge = "آهنگ قبلی", speak = true)
             }
             ShinaIntentAction.CALL_CONTACT -> {
                 val contactName = target?.takeIf { it.isNotBlank() }
@@ -768,7 +1108,9 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             ShinaIntentAction.CHAT -> {
-                appendAssistantMessage(aiReplyFa, badge = "هوش مصنوعی", speak = true)
+                val providerBadge = listOfNotNull(providerName, model?.takeIf { it.isNotBlank() })
+                    .distinct().joinToString(" · ").take(48).ifBlank { "هوش مصنوعی" }
+                appendAssistantMessage(aiReplyFa, badge = providerBadge, speak = true)
             }
         }
     }

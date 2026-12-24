@@ -26,6 +26,10 @@ enum class ShinaIntentAction {
     WAKE_GREETING,
     PLAY_MUSIC,
     STOP_MUSIC,
+    VOLUME_UP,
+    VOLUME_DOWN,
+    NEXT_TRACK,
+    PREVIOUS_TRACK,
     CALL_CONTACT,
     SEND_MESSAGE,
     OPEN_APP,
@@ -40,13 +44,21 @@ data class ShinaParsedResponse(
     val action: ShinaIntentAction,
     val target: String?,
     val replyFa: String,
-    val content: String? = null
+    val content: String? = null,
+    val providerName: String? = null,
+    val model: String? = null
 )
 
 class ShinaAiRepository(context: Context) {
     private val serverClient = ShinaServerClient(context)
 
     suspend fun hasServerSession(): Boolean = serverClient.hasValidOrCachedSession()
+    suspend fun hasCachedSession(): Boolean = serverClient.hasCachedToken()
+
+    suspend fun checkServerHealth(): Boolean = serverClient.checkServerHealth()
+
+    suspend fun fetchProviders(): ShinaProviderCatalog = serverClient.fetchProviders()
+
 
     suspend fun requestLoginOtp(phone: String): String =
         serverClient.requestLoginOtp(phone)
@@ -168,7 +180,8 @@ class ShinaAiRepository(context: Context) {
 
     suspend fun processCommand(
         userText: String,
-        recentHistory: List<Pair<String, String>>
+        recentHistory: List<Pair<String, String>>,
+        providerId: String = "auto"
     ): ShinaParsedResponse {
         // Device actions that are safe and explicitly supported run locally, without network.
         parseLocalDeviceCommand(userText)?.let { return it }
@@ -181,16 +194,22 @@ class ShinaAiRepository(context: Context) {
             )
         }
         try {
-            val serverReply = serverClient.sendMessage(userText)
+            val serverReply = serverClient.sendMessage(userText, providerId)
             return ShinaParsedResponse(
                 action = ShinaIntentAction.CHAT,
                 target = null,
-                replyFa = serverReply.text
+                replyFa = serverReply.text,
+                providerName = serverReply.providerName,
+                model = serverReply.model
             )
         } catch (e: ShinaAuthenticationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "Private Shina server unavailable; trying Firebase fallback", e)
+            if (providerId != "auto") {
+                Log.w(TAG, "Explicitly selected provider failed; refusing to silently switch models", e)
+                throw e
+            }
+            Log.w(TAG, "Automatic Shina server routing unavailable; trying Firebase fallback", e)
         }
 
         // Online backup path. This is not an offline model and requires internet/App Check.
@@ -222,6 +241,27 @@ class ShinaAiRepository(context: Context) {
         return ShinaParsedResponse(action = action, target = target, replyFa = replyFa, content = content)
     }
 
+    /**
+     * True only for commands that can be executed deterministically on-device.
+     * User-taught shortcuts are intentionally blocked from arbitrary chat or risky actions.
+     */
+    fun supportsOfflineShortcutCommand(rawText: String): Boolean {
+        return when (parseLocalDeviceCommand(rawText)?.action) {
+            ShinaIntentAction.PLAY_MUSIC,
+            ShinaIntentAction.STOP_MUSIC,
+            ShinaIntentAction.VOLUME_UP,
+            ShinaIntentAction.VOLUME_DOWN,
+            ShinaIntentAction.NEXT_TRACK,
+            ShinaIntentAction.PREVIOUS_TRACK,
+            ShinaIntentAction.OPEN_APP,
+            ShinaIntentAction.TORCH_ON,
+            ShinaIntentAction.TORCH_OFF,
+            ShinaIntentAction.START_DRIVING_MODE,
+            ShinaIntentAction.STOP_DRIVING_MODE -> true
+            else -> false
+        }
+    }
+
     private fun parseLocalDeviceCommand(rawText: String): ShinaParsedResponse? {
         val text = DeviceActionExecutor.normalizePersian(rawText).lowercase()
             .replace("‌", " ").replace(Regex("\\s+"), " ").trim()
@@ -247,6 +287,21 @@ class ShinaAiRepository(context: Context) {
         if (hasAny(listOf("موزیک", "موسیقی", "آهنگ")) &&
             hasAny(listOf("قطع", "متوقف", "بس کن", "خاموش", "دیگه پخش نکن"))) {
             return result(ShinaIntentAction.STOP_MUSIC, reply = "پخش موسیقی را متوقف می‌کنم.")
+        }
+
+        val mentionsMusicVolume = hasAny(listOf("صدای موسیقی", "صدای موزیک", "صدای آهنگ", "صدای پخش"))
+        if (mentionsMusicVolume && hasAny(listOf("زیاد", "بیشتر", "بالا", "بلندتر"))) {
+            return result(ShinaIntentAction.VOLUME_UP, reply = "صدای موسیقی را بیشتر می‌کنم.")
+        }
+        if (mentionsMusicVolume && hasAny(listOf("کم", "کمتر", "پایین", "آهسته‌تر"))) {
+            return result(ShinaIntentAction.VOLUME_DOWN, reply = "صدای موسیقی را کمتر می‌کنم.")
+        }
+
+        if (hasAny(listOf("آهنگ بعدی", "موزیک بعدی", "موسیقی بعدی", "بعدی رو بذار", "بعدی رو بزار"))) {
+            return result(ShinaIntentAction.NEXT_TRACK, reply = "به آهنگ بعدی می‌روم.")
+        }
+        if (hasAny(listOf("آهنگ قبلی", "موزیک قبلی", "موسیقی قبلی", "قبلی رو بذار", "قبلی رو بزار"))) {
+            return result(ShinaIntentAction.PREVIOUS_TRACK, reply = "به آهنگ قبلی برمی‌گردم.")
         }
         if (hasAny(listOf("موزیک", "موسیقی", "آهنگ")) &&
             hasAny(listOf("پخش", "بذار", "بگذار", "اجرا کن", "میخوام", "می خوام", "می خواهم", "می‌خوام", "می‌خواهم", "بزن", "پخش کن"))) {

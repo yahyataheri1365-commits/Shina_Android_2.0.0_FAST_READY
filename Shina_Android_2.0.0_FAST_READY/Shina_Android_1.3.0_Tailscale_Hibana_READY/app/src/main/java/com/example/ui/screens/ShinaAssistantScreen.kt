@@ -53,6 +53,8 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
@@ -104,6 +106,7 @@ fun ShinaAssistantScreen(
     onOrbClick: () -> Unit,
     onWakeWordDemoClick: () -> Unit,
     onSendTextCommand: (String) -> Unit,
+    onProviderSelected: (String) -> Unit,
     onCloudLoginClick: () -> Unit,
     onToggleHandsFree: () -> Unit,
     onVoiceGenderChanged: (VoiceGender) -> Unit,
@@ -118,6 +121,7 @@ fun ShinaAssistantScreen(
     modifier: Modifier = Modifier
 ) {
     var commandText by rememberSaveable { mutableStateOf("") }
+    var providerMenuExpanded by rememberSaveable { mutableStateOf(false) }
     val listState = rememberLazyListState()
 
     LaunchedEffect(uiState.messages.size) {
@@ -256,6 +260,76 @@ fun ShinaAssistantScreen(
                 }
             }
 
+            if (uiState.canChooseAiProvider && uiState.availableAiProviders.isNotEmpty()) {
+                val selectedProvider = uiState.availableAiProviders.firstOrNull { it.id == uiState.selectedAiProviderId }
+                Surface(
+                    color = ShinaCardSurface.copy(alpha = 0.96f),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth().border(1.dp, ShinaCyan.copy(alpha = 0.22f), RoundedCornerShape(16.dp))
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text("موتور هوش مصنوعی چت", color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    if (selectedProvider == null) "انتخاب خودکار بر اساس تنظیم سرور"
+                                    else "${selectedProvider.name} · ${selectedProvider.model}",
+                                    color = ShinaCyan,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                            Box {
+                                AssistChip(
+                                    onClick = { providerMenuExpanded = true },
+                                    label = { Text("انتخاب مدل") },
+                                    leadingIcon = { Icon(Icons.Outlined.Forum, contentDescription = null) }
+                                )
+                                DropdownMenu(
+                                    expanded = providerMenuExpanded,
+                                    onDismissRequest = { providerMenuExpanded = false }
+                                ) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Column {
+                                                Text("خودکار")
+                                                Text("انتخاب مسیر پیش‌فرض سرور", style = MaterialTheme.typography.labelSmall)
+                                            }
+                                        },
+                                        onClick = {
+                                            providerMenuExpanded = false
+                                            onProviderSelected("auto")
+                                        }
+                                    )
+                                    uiState.availableAiProviders.forEach { provider ->
+                                        DropdownMenuItem(
+                                            text = {
+                                                Column {
+                                                    Text(provider.name)
+                                                    Text(provider.model, style = MaterialTheme.typography.labelSmall)
+                                                }
+                                            },
+                                            onClick = {
+                                                providerMenuExpanded = false
+                                                onProviderSelected(provider.id)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Text(
+                            "فهرست از سرور شینا دریافت می‌شود؛ کلیدهای API روی سرور می‌مانند.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+            }
             Spacer(Modifier.height(8.dp))
 
             Button(
