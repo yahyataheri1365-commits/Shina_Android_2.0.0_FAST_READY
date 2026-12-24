@@ -196,6 +196,7 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
 
             val hasSession = if (cachedSession) {
                 if (serverReachable) {
+                    // A timeout cannot be interpreted as proof of authentication.
                     withTimeoutOrNull(4_000L) {
                         aiRepository.hasServerSession()
                     } ?: false
