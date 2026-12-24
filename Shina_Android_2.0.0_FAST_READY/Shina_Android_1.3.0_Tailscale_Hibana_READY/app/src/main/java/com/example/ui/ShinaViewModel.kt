@@ -576,6 +576,11 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
             listOf("خاموش", "غیرفعال", "غیر فعال").any { it in normalized }
 
         val mentionsMusic = listOf("موزیک", "موسیقی", "آهنگ").any { it in normalized }
+        val mentionsVolume = listOf("صدا", "ولوم").any { it in normalized }
+        val wantsMusicVolumeUp = mentionsMusic && mentionsVolume &&
+            listOf("زیاد", "بیشتر", "بالا", "بلندتر").any { it in normalized }
+        val wantsMusicVolumeDown = mentionsMusic && mentionsVolume &&
+            listOf("کم", "کمتر", "پایین", "آهسته‌تر").any { it in normalized }
         val wantsMusicNext = listOf(
             "آهنگ بعدی", "موزیک بعدی", "موسیقی بعدی",
             "بعدی رو بذار", "بعدی رو بزار", "برو آهنگ بعد"
@@ -591,7 +596,8 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
         )
 
         if (!wantsFlashlightOn && !wantsFlashlightOff && !wantsMusicStop &&
-            !wantsMusicStart && !wantsMusicNext && !wantsMusicPrevious
+            !wantsMusicStart && !wantsMusicNext && !wantsMusicPrevious &&
+            !wantsMusicVolumeUp && !wantsMusicVolumeDown
         ) {
             return false
         }
@@ -609,6 +615,14 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
             wantsFlashlightOn || wantsFlashlightOff -> {
                 result = actionExecutor.setFlashlight(wantsFlashlightOn)
                 badge = "چراغ قوه"
+            }
+            wantsMusicVolumeUp -> {
+                result = actionExecutor.adjustMusicVolume(increase = true)
+                badge = "صدای موسیقی"
+            }
+            wantsMusicVolumeDown -> {
+                result = actionExecutor.adjustMusicVolume(increase = false)
+                badge = "صدای موسیقی"
             }
             wantsMusicStop -> {
                 result = actionExecutor.stopBuiltInMusic()
