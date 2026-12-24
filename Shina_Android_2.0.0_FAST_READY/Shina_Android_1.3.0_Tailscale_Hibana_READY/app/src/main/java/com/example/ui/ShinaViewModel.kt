@@ -30,10 +30,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 import kotlin.random.Random
 
@@ -88,7 +90,7 @@ data class ShinaUiState(
     val messages: List<ChatMessage> = listOf(
         ChatMessage(
             isUser = false,
-            text = "سلام جیگر، خوش اومدی عزیزم ❤️ اول شماره موبایلت رو وارد کن تا کد ورود برات بیاد و بریم مراحل بعد، خوشگلم.",
+            text = "سلام عزیزم، من شینا هستم. برای شروع آماده‌ام.",
             actionBadge = "آماده"
         )
     ),
@@ -101,6 +103,10 @@ data class ShinaUiState(
     val drowsinessMetrics: DrowsinessMetrics = DrowsinessMetrics(),
     val isDrowsyAlarmActive: Boolean = false,
     val settings: ShinaSettings = ShinaSettings(),
+    val isBootstrapping: Boolean = true,
+    val startupMessage: String = "در حال آماده‌سازی شینا…",
+    val startupProgress: Float = 0.06f,
+    val isServerReachable: Boolean = false,
     val isServerConnected: Boolean = false,
     val showServerLoginDialog: Boolean = true,
     val serverLoginLoading: Boolean = false,
@@ -120,6 +126,7 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
     val uiState: StateFlow<ShinaUiState> = _uiState.asStateFlow()
 
     private var alarmLocked = false
+    @Volatile private var customVoiceCommands: Map<String, String> = emptyMap()
     private val pendingSmsRecipients = mutableMapOf<String, String>()
     private var remoteTtsPlayer: MediaPlayer? = null
     private var remoteTtsFile: File? = null
@@ -128,10 +135,102 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
         observeEngineFlows()
         observeVoiceEvents()
         observeSmsResults()
+        observeLearnedVoiceCommands()
+        runStartupBootstrap()
+    }
+
+    private fun observeLearnedVoiceCommands() {
         viewModelScope.launch {
-            val connected = runCatching { aiRepository.hasServerSession() }.getOrDefault(false)
-            _uiState.update { it.copy(isServerConnected = connected, showServerLoginDialog = !connected) }
+            settingsRepository.customVoiceCommandsFlow.collect { commands ->
+                customVoiceCommands = commands
+                voiceEngine.setLearnedQuickPhrases(commands.keys.toList())
+            }
         }
+    }
+
+    /**
+     * Startup checks local preferences, cached sign-in and backend health.
+     * It does not claim to download models or music files; no such catalog API is configured.
+     */
+    private fun runStartupBootstrap() {
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isBootstrapping = true,
+                    startupMessage = "در حال بارگیری تنظیمات و آماده‌سازی صدا…",
+                    startupProgress = 0.18f
+                )
+            }
+
+            val settings = runCatching { settingsRepository.settingsFlow.first() }
+                .getOrDefault(ShinaSettings())
+            voiceEngine.setVoiceGender(settings.voiceGender)
+
+            _uiState.update {
+                it.copy(
+                    settings = settings,
+                    startupMessage = "در حال بررسی نشست ذخیره‌شده…",
+                    startupProgress = 0.42f
+                )
+            }
+            val cachedSession = runCatching { aiRepository.hasCachedSession() }.getOrDefault(false)
+
+            _uiState.update {
+                it.copy(
+                    startupMessage = "در حال بررسی اتصال امن به سرور شینا…",
+                    startupProgress = 0.68f
+                )
+            }
+            val serverReachable = withTimeoutOrNull(4_000L) {
+                runCatching { aiRepository.checkServerHealth() }.getOrDefault(false)
+            } ?: false
+
+            val hasSession = if (cachedSession) {
+                if (serverReachable) {
+                    withTimeoutOrNull(4_000L) {
+                        runCatching { aiRepository.hasServerSession() }.getOrDefault(false)
+                    } ?: true
+                } else {
+                    true
+                }
+            } else {
+                false
+            }
+
+            _uiState.update {
+                it.copy(
+                    isBootstrapping = false,
+                    startupProgress = 1f,
+                    startupMessage = when {
+                        serverReachable && hasSession -> "اتصال و تنظیمات آماده است."
+                        serverReachable -> "سرور در دسترس است؛ ورود به حساب لازم است."
+                        hasSession -> "اینترنت در دسترس نیست؛ حالت محلی فعال می‌شود."
+                        else -> "آماده‌سازی محلی انجام شد؛ برای چت آنلاین می‌توانی وارد شوی."
+                    },
+                    isServerReachable = serverReachable,
+                    isServerConnected = serverReachable && hasSession,
+                    showServerLoginDialog = !hasSession
+                )
+            }
+        }
+    }
+
+    fun continueStartupOffline() {
+        _uiState.update {
+            it.copy(
+                isBootstrapping = false,
+                isServerReachable = false,
+                isServerConnected = false,
+                showServerLoginDialog = false,
+                startupProgress = 1f,
+                startupMessage = "حالت آفلاین فعال است."
+            )
+        }
+        appendAssistantMessage(
+            "حالت آفلاین فعال شد. فرمان‌های محلی در دسترس‌اند؛ گفت‌وگوی آنلاین پس از اتصال اینترنت و ورود به حساب فعال می‌شود.",
+            badge = "حالت آفلاین",
+            speak = false
+        )
     }
 
     private fun observeEngineFlows() {
@@ -218,7 +317,7 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun speakWelcomeGreeting() {
-        speakAssistant("سلام جیگر، خوش اومدی عزیزم. ❤️ اول شماره موبایلت رو وارد کن تا کد ورود برات بیاد و بریم مراحل بعد، خوشگلم.")
+        speakAssistant("سلام عزیزم، خوش اومدی. شینا آمادهٔ شنیدن و همراهیته.")
     }
 
     fun openServerLoginDialog() {
