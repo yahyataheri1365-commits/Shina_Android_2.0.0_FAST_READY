@@ -958,11 +958,21 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
             }
             ShinaIntentAction.NEXT_TRACK -> {
                 val result = actionExecutor.skipToNextTrack()
-                appendAssistantMessage(result.messageFa, badge = "آهنگ بعدی", speak = true)
+                val reply = when (result) {
+                    is DeviceActionResult.Success -> result.messageFa
+                    is DeviceActionResult.Failure -> result.messageFa
+                    is DeviceActionResult.NeedsPermission -> result.messageFa
+                }
+                appendAssistantMessage(reply, badge = "آهنگ بعدی", speak = true)
             }
             ShinaIntentAction.PREVIOUS_TRACK -> {
                 val result = actionExecutor.skipToPreviousTrack()
-                appendAssistantMessage(result.messageFa, badge = "آهنگ قبلی", speak = true)
+                val reply = when (result) {
+                    is DeviceActionResult.Success -> result.messageFa
+                    is DeviceActionResult.Failure -> result.messageFa
+                    is DeviceActionResult.NeedsPermission -> result.messageFa
+                }
+                appendAssistantMessage(reply, badge = "آهنگ قبلی", speak = true)
             }
             ShinaIntentAction.CALL_CONTACT -> {
                 val contactName = target?.takeIf { it.isNotBlank() }
