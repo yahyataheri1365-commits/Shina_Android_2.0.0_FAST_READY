@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import org.json.JSONObject
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "shina_settings")
 
@@ -30,6 +31,7 @@ class SettingsRepository(private val context: Context) {
         val ALARM_SOUND_ENABLED = booleanPreferencesKey("alarm_sound_enabled")
         val DROWSINESS_THRESHOLD_SEC = floatPreferencesKey("drowsiness_threshold_sec")
         val VOICE_GENDER = stringPreferencesKey("voice_gender")
+        val CUSTOM_VOICE_COMMANDS = stringPreferencesKey("custom_voice_commands")
     }
 
     val settingsFlow: Flow<ShinaSettings> = context.dataStore.data.map { prefs ->
@@ -61,5 +63,37 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setVoiceGender(gender: VoiceGender) {
         context.dataStore.edit { it[Keys.VOICE_GENDER] = gender.name }
+    }
+
+    /**
+     * User-defined trigger -> locally executable command mappings.
+     * Only normalized text is stored; no audio recordings are retained.
+     */
+    val customVoiceCommandsFlow: Flow<Map<String, String>> = context.dataStore.data.map { prefs ->
+        val json = runCatching {
+            JSONObject(prefs[Keys.CUSTOM_VOICE_COMMANDS] ?: "{}")
+        }.getOrElse { JSONObject() }
+        buildMap {
+            val keys = json.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val command = json.optString(key).trim()
+                if (key.isNotBlank() && command.isNotBlank()) put(key, command)
+            }
+        }
+    }
+
+    suspend fun saveCustomVoiceCommand(trigger: String, command: String) {
+        context.dataStore.edit { prefs ->
+            val json = runCatching {
+                JSONObject(prefs[Keys.CUSTOM_VOICE_COMMANDS] ?: "{}")
+            }.getOrElse { JSONObject() }
+            json.put(trigger, command)
+            prefs[Keys.CUSTOM_VOICE_COMMANDS] = json.toString()
+        }
+    }
+
+    suspend fun clearCustomVoiceCommands() {
+        context.dataStore.edit { prefs -> prefs.remove(Keys.CUSTOM_VOICE_COMMANDS) }
     }
 }
