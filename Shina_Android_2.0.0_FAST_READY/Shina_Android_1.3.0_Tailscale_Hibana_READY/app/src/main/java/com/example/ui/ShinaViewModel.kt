@@ -940,11 +940,21 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
             }
             ShinaIntentAction.VOLUME_UP -> {
                 val result = actionExecutor.adjustMusicVolume(increase = true)
-                appendAssistantMessage(result.messageFa, badge = "صدای موسیقی", speak = true)
+                val reply = when (result) {
+                    is DeviceActionResult.Success -> result.messageFa
+                    is DeviceActionResult.Failure -> result.messageFa
+                    is DeviceActionResult.NeedsPermission -> result.messageFa
+                }
+                appendAssistantMessage(reply, badge = "صدای موسیقی", speak = true)
             }
             ShinaIntentAction.VOLUME_DOWN -> {
                 val result = actionExecutor.adjustMusicVolume(increase = false)
-                appendAssistantMessage(result.messageFa, badge = "صدای موسیقی", speak = true)
+                val reply = when (result) {
+                    is DeviceActionResult.Success -> result.messageFa
+                    is DeviceActionResult.Failure -> result.messageFa
+                    is DeviceActionResult.NeedsPermission -> result.messageFa
+                }
+                appendAssistantMessage(reply, badge = "صدای موسیقی", speak = true)
             }
             ShinaIntentAction.NEXT_TRACK -> {
                 val result = actionExecutor.skipToNextTrack()
