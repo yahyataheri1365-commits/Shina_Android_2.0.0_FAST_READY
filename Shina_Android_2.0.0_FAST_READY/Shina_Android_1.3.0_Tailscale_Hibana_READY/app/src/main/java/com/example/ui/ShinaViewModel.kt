@@ -65,10 +65,15 @@ data class PendingPermissionAction(
     val messageText: String? = null
 )
 
-data class PendingCallConfirmation(val displayName: String, val phoneNumber: String)
 data class PendingContactChoice(val candidates: List<ContactCandidate>, val task: ContactTask, val messageText: String? = null)
 data class AwaitingSmsBody(val displayName: String, val phoneNumber: String)
-data class PendingSmsConfirmation(val displayName: String, val phoneNumber: String, val messageText: String)
+data class PendingDevicePermissionAction(
+    val permission: String,
+    val displayName: String,
+    val phoneNumber: String,
+    val task: ContactTask,
+    val messageText: String? = null
+)
 
 data class ShinaUiState(
     val selectedTab: ShinaTab = ShinaTab.ASSISTANT,
@@ -88,10 +93,9 @@ data class ShinaUiState(
         )
     ),
     val pendingPermissionAction: PendingPermissionAction? = null,
-    val pendingCallConfirmation: PendingCallConfirmation? = null,
+    val pendingDevicePermissionAction: PendingDevicePermissionAction? = null,
     val pendingContactChoice: PendingContactChoice? = null,
     val awaitingSmsBody: AwaitingSmsBody? = null,
-    val pendingSmsConfirmation: PendingSmsConfirmation? = null,
     val awaitingMusicQuery: Boolean = false,
     val isDrivingMonitorActive: Boolean = false,
     val drowsinessMetrics: DrowsinessMetrics = DrowsinessMetrics(),
@@ -116,12 +120,14 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
     val uiState: StateFlow<ShinaUiState> = _uiState.asStateFlow()
 
     private var alarmLocked = false
+    private val pendingSmsRecipients = mutableMapOf<String, String>()
     private var remoteTtsPlayer: MediaPlayer? = null
     private var remoteTtsFile: File? = null
 
     init {
         observeEngineFlows()
         observeVoiceEvents()
+        observeSmsResults()
         viewModelScope.launch {
             val connected = runCatching { aiRepository.hasServerSession() }.getOrDefault(false)
             _uiState.update { it.copy(isServerConnected = connected, showServerLoginDialog = !connected) }
@@ -189,6 +195,24 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
                         appendAssistantMessage(event.messageFa, speak = false)
                     }
                 }
+            }
+        }
+    }
+
+    private fun observeSmsResults() {
+        viewModelScope.launch {
+            actionExecutor.smsSendStatuses.collect { status ->
+                val recipient = pendingSmsRecipients.remove(status.operationId) ?: "مخاطب"
+                val reply = if (status.succeeded) {
+                    "پیامک به «$recipient» با موفقیت توسط سیستم تلفن برای ارسال به شبکهٔ اپراتور پذیرفته شد. گزارش تحویل نهایی به گوشی مقصد ممکن است در دسترس نباشد."
+                } else {
+                    "ارسال پیامک به «$recipient» ناموفق بود. ${status.messageFa}"
+                }
+                appendAssistantMessage(
+                    reply,
+                    badge = if (status.succeeded) "ارسال پیامک" else "خطای پیامک",
+                    speak = true
+                )
             }
         }
     }
@@ -705,32 +729,18 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
         when (val result = actionExecutor.lookupContact(contactName)) {
             is ContactLookupResult.Found -> {
                 when (task) {
-                    ContactTask.CALL -> {
-                        _uiState.update { it.copy(pendingCallConfirmation = PendingCallConfirmation(result.displayName, result.phoneNumber)) }
-                        appendAssistantMessage(
-                            "مخاطب «${result.displayName}» را پیدا کردم. با این شماره تماس بگیرم؟ بگو بله یا لغو کن.",
-                            badge = "تأیید تماس",
-                            speak = true,
-                            listenNext = true
-                        )
-                    }
+                    ContactTask.CALL -> performDirectCall(result.displayName, result.phoneNumber)
                     ContactTask.SMS -> {
                         if (messageText.isNullOrBlank()) {
                             _uiState.update { it.copy(awaitingSmsBody = AwaitingSmsBody(result.displayName, result.phoneNumber)) }
                             appendAssistantMessage(
-                                "مخاطب «${result.displayName}» را پیدا کردم. چه متنی برایش بنویسم؟",
+                                "مخاطب «${result.displayName}» را پیدا کردم. متن پیام چیه؟",
                                 badge = "متن پیام",
                                 speak = true,
                                 listenNext = true
                             )
                         } else {
-                            _uiState.update { it.copy(pendingSmsConfirmation = PendingSmsConfirmation(result.displayName, result.phoneNumber, messageText.trim())) }
-                            appendAssistantMessage(
-                                "متن پیام برای ${result.displayName} آماده شد. ارسال را تأیید می‌کنی؟",
-                                badge = "تأیید پیام",
-                                speak = true,
-                                listenNext = true
-                            )
+                            performDirectSms(result.displayName, result.phoneNumber, messageText)
                         }
                     }
                 }
@@ -740,7 +750,7 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
                     it.copy(pendingContactChoice = PendingContactChoice(result.candidates, task, messageText))
                 }
                 appendAssistantMessage(
-                    "چند مخاطب با این نام پیدا کردم. لطفاً از فهرست، شخص درست را انتخاب کن.",
+                    "چند مخاطب با این نام پیدا کردم. از پنجرهٔ انتخاب، شخص درست را انتخاب کن.",
                     badge = if (task == ContactTask.CALL) "انتخاب مخاطب تماس" else "انتخاب مخاطب پیام",
                     speak = true
                 )
@@ -760,34 +770,92 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun performDirectCall(displayName: String, phoneNumber: String) {
+        when (val result = actionExecutor.callNumber(phoneNumber)) {
+            is DeviceActionResult.Success ->
+                appendAssistantMessage("در حال برقراری تماس مستقیم با «$displayName» هستم.", badge = "تماس", speak = true)
+            is DeviceActionResult.NeedsPermission -> {
+                _uiState.update {
+                    it.copy(
+                        pendingDevicePermissionAction = PendingDevicePermissionAction(
+                            permission = result.permission,
+                            displayName = displayName,
+                            phoneNumber = phoneNumber,
+                            task = ContactTask.CALL
+                        )
+                    )
+                }
+                appendAssistantMessage(
+                    "برای تماس مستقیم با «$displayName»، مجوز تماس تلفنی اندروید را بده.",
+                    badge = "مجوز تماس",
+                    speak = false
+                )
+            }
+            is DeviceActionResult.Failure -> appendAssistantMessage(result.messageFa, badge = "تماس", speak = true)
+        }
+    }
+
+    private fun performDirectSms(displayName: String, phoneNumber: String, messageText: String) {
+        val cleanText = messageText.trim()
+        if (cleanText.isBlank()) {
+            appendAssistantMessage("متن پیام خالی است. متن پیام را بگو تا ارسال کنم.", badge = "متن پیام", speak = true, listenNext = true)
+            _uiState.update { it.copy(awaitingSmsBody = AwaitingSmsBody(displayName, phoneNumber)) }
+            return
+        }
+
+        val operationId = UUID.randomUUID().toString()
+        pendingSmsRecipients[operationId] = displayName
+        when (val result = actionExecutor.sendSms(phoneNumber, cleanText, operationId)) {
+            is DeviceActionResult.Success -> appendAssistantMessage(
+                "در حال ارسال پیامک به «$displayName» هستم؛ نتیجهٔ واقعی ارسال را بررسی می‌کنم.",
+                badge = "در حال ارسال",
+                speak = false
+            )
+            is DeviceActionResult.NeedsPermission -> {
+                pendingSmsRecipients.remove(operationId)
+                _uiState.update {
+                    it.copy(
+                        pendingDevicePermissionAction = PendingDevicePermissionAction(
+                            permission = result.permission,
+                            displayName = displayName,
+                            phoneNumber = phoneNumber,
+                            task = ContactTask.SMS,
+                            messageText = cleanText
+                        )
+                    )
+                }
+                appendAssistantMessage(
+                    "برای ارسال مستقیم پیامک به «$displayName»، مجوز پیامک اندروید را بده.",
+                    badge = "مجوز پیامک",
+                    speak = false
+                )
+            }
+            is DeviceActionResult.Failure -> {
+                pendingSmsRecipients.remove(operationId)
+                appendAssistantMessage(result.messageFa, badge = "پیامک", speak = true)
+            }
+        }
+    }
+
     private fun handlePendingCommandInput(trimmed: String, normalized: String): Boolean {
-        val isConfirm = listOf("بله", "آره", "اره", "تأیید", "تایید", "انجام بده", "تأیید می کنم", "تایید می کنم").any { normalized == it || normalized.startsWith("$it ") }
-        val isCancel = listOf("لغو", "نه", "خیر", "بیخیال", "بی خیال", "انصراف", "پشیمان شدم").any { normalized == it || normalized.startsWith("$it ") }
-
-        val pendingCall = _uiState.value.pendingCallConfirmation
-        if (pendingCall != null) {
-            _uiState.update { it.copy(messages = (it.messages + ChatMessage(isUser = true, text = trimmed)).takeLast(40)) }
-            if (isConfirm) confirmPendingCall() else if (isCancel) cancelPendingCall()
-            else appendAssistantMessage("برای تماس با ${pendingCall.displayName} بگو بله یا لغو کن.", speak = true, listenNext = true)
-            return true
-        }
-
-        val pendingSms = _uiState.value.pendingSmsConfirmation
-        if (pendingSms != null) {
-            _uiState.update { it.copy(messages = (it.messages + ChatMessage(isUser = true, text = trimmed)).takeLast(40)) }
-            if (isConfirm) confirmPendingSms() else if (isCancel) cancelPendingSms()
-            else appendAssistantMessage("متن پیام آماده است. برای باز کردن برنامهٔ پیامک بگو بله یا لغو کن.", speak = true, listenNext = true)
-            return true
-        }
+        val isCancel = listOf("لغو", "نه", "خیر", "بیخیال", "بی خیال", "انصراف", "پشیمان شدم")
+            .any { normalized == it || normalized.startsWith("$it ") }
 
         val awaitingSms = _uiState.value.awaitingSmsBody
         if (awaitingSms != null) {
-            _uiState.update { it.copy(awaitingSmsBody = null, messages = (it.messages + ChatMessage(isUser = true, text = trimmed)).takeLast(40)) }
+            _uiState.update {
+                it.copy(
+                    awaitingSmsBody = null,
+                    messages = (it.messages + ChatMessage(isUser = true, text = trimmed)).takeLast(40)
+                )
+            }
             if (isCancel) {
                 appendAssistantMessage("نوشتن پیام لغو شد.", badge = "لغو پیام", speak = true)
+            } else if (trimmed.isBlank()) {
+                _uiState.update { it.copy(awaitingSmsBody = awaitingSms) }
+                appendAssistantMessage("متن پیام خالی است؛ لطفاً متن پیام را بگو.", badge = "متن پیام", speak = true, listenNext = true)
             } else {
-                _uiState.update { it.copy(pendingSmsConfirmation = PendingSmsConfirmation(awaitingSms.displayName, awaitingSms.phoneNumber, trimmed)) }
-                appendAssistantMessage("متن پیام برای ${awaitingSms.displayName}: $trimmed. ارسال را تأیید می‌کنی؟", badge = "تأیید پیام", speak = true, listenNext = true)
+                performDirectSms(awaitingSms.displayName, awaitingSms.phoneNumber, trimmed)
             }
             return true
         }
@@ -808,22 +876,18 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
         val pending = _uiState.value.pendingContactChoice ?: return
         _uiState.update { it.copy(pendingContactChoice = null) }
         when (pending.task) {
-            ContactTask.CALL -> {
-                _uiState.update { it.copy(pendingCallConfirmation = PendingCallConfirmation(candidate.displayName, candidate.phoneNumber)) }
-                appendAssistantMessage(
-                    "مخاطب «${candidate.displayName}» انتخاب شد. برای باز کردن شماره‌گیر تأیید می‌کنی؟",
-                    badge = "تأیید تماس",
-                    speak = true,
-                    listenNext = true
-                )
-            }
+            ContactTask.CALL -> performDirectCall(candidate.displayName, candidate.phoneNumber)
             ContactTask.SMS -> {
                 if (pending.messageText.isNullOrBlank()) {
                     _uiState.update { it.copy(awaitingSmsBody = AwaitingSmsBody(candidate.displayName, candidate.phoneNumber)) }
-                    appendAssistantMessage("مخاطب «${candidate.displayName}» انتخاب شد. چه متنی برایش بنویسم؟", badge = "متن پیام", speak = true, listenNext = true)
+                    appendAssistantMessage(
+                        "مخاطب «${candidate.displayName}» انتخاب شد. متن پیام چیه؟",
+                        badge = "متن پیام",
+                        speak = true,
+                        listenNext = true
+                    )
                 } else {
-                    _uiState.update { it.copy(pendingSmsConfirmation = PendingSmsConfirmation(candidate.displayName, candidate.phoneNumber, pending.messageText.trim())) }
-                    appendAssistantMessage("متن پیام برای ${candidate.displayName} آماده شد. تأیید می‌کنی؟", badge = "تأیید پیام", speak = true, listenNext = true)
+                    performDirectSms(candidate.displayName, candidate.phoneNumber, pending.messageText)
                 }
             }
         }
@@ -835,36 +899,24 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
         appendAssistantMessage("انتخاب مخاطب لغو شد.", badge = "لغو", speak = true)
     }
 
-    fun confirmPendingCall() {
-        val pending = _uiState.value.pendingCallConfirmation ?: return
-        _uiState.update { it.copy(pendingCallConfirmation = null) }
-        when (val result = actionExecutor.openDialerConfirmed(pending.phoneNumber)) {
-            is DeviceActionResult.Success -> appendAssistantMessage("شماره‌گیر برای ${pending.displayName} باز شد. برای شروع تماس دکمهٔ تماس را بزن.", badge = "تماس", speak = true)
-            is DeviceActionResult.Failure -> appendAssistantMessage(result.messageFa, badge = "تماس", speak = true)
-            is DeviceActionResult.NeedsPermission -> appendAssistantMessage(result.messageFa, badge = "تماس", speak = true)
+    fun onDevicePermissionResult(granted: Boolean) {
+        val pending = _uiState.value.pendingDevicePermissionAction ?: return
+        _uiState.update { it.copy(pendingDevicePermissionAction = null) }
+        if (!granted) {
+            val action = if (pending.task == ContactTask.CALL) "تماس" else "ارسال پیامک"
+            appendAssistantMessage("مجوز لازم برای $action داده نشد؛ عملی انجام نشد.", badge = "مجوز رد شد", speak = true)
+            return
         }
-    }
-
-    fun cancelPendingCall() {
-        if (_uiState.value.pendingCallConfirmation == null) return
-        _uiState.update { it.copy(pendingCallConfirmation = null) }
-        appendAssistantMessage("تماس لغو شد.", badge = "لغو تماس", speak = true)
-    }
-
-    fun confirmPendingSms() {
-        val pending = _uiState.value.pendingSmsConfirmation ?: return
-        _uiState.update { it.copy(pendingSmsConfirmation = null) }
-        when (val result = actionExecutor.openSmsComposerConfirmed(pending.phoneNumber, pending.messageText)) {
-            is DeviceActionResult.Success -> appendAssistantMessage(result.messageFa, badge = "پیامک", speak = true)
-            is DeviceActionResult.Failure -> appendAssistantMessage(result.messageFa, badge = "پیامک", speak = true)
-            is DeviceActionResult.NeedsPermission -> appendAssistantMessage(result.messageFa, badge = "پیامک", speak = true)
+        when (pending.task) {
+            ContactTask.CALL -> performDirectCall(pending.displayName, pending.phoneNumber)
+            ContactTask.SMS -> performDirectSms(pending.displayName, pending.phoneNumber, pending.messageText.orEmpty())
         }
     }
 
     fun cancelPendingSms() {
-        if (_uiState.value.pendingSmsConfirmation == null && _uiState.value.awaitingSmsBody == null) return
-        _uiState.update { it.copy(pendingSmsConfirmation = null, awaitingSmsBody = null) }
-        appendAssistantMessage("ارسال پیام لغو شد.", badge = "لغو پیام", speak = true)
+        if (_uiState.value.awaitingSmsBody == null) return
+        _uiState.update { it.copy(awaitingSmsBody = null) }
+        appendAssistantMessage("نوشتن پیام لغو شد.", badge = "لغو پیام", speak = true)
     }
 
     fun onContactsPermissionResult(granted: Boolean) {

@@ -44,6 +44,7 @@ class PersianVoiceEngine(private val context: Context) {
     private var ttsReady = false
     private var pendingSpeech: Pair<String, Boolean>? = null
     private var speechRecognizer: SpeechRecognizer? = null
+    private var recognitionSessionActive = false
 
     private val _listeningMode = MutableStateFlow(ListeningMode.IDLE)
     val listeningMode: StateFlow<ListeningMode> = _listeningMode.asStateFlow()
@@ -281,6 +282,7 @@ class PersianVoiceEngine(private val context: Context) {
             pendingResumeMode = ListeningMode.WAITING_FOR_WAKE_WORD
             return
         }
+        if (_listeningMode.value == ListeningMode.WAITING_FOR_WAKE_WORD && recognitionSessionActive) return
         startRecognitionInternal(ListeningMode.WAITING_FOR_WAKE_WORD)
     }
 
@@ -338,6 +340,9 @@ class PersianVoiceEngine(private val context: Context) {
 
     private fun startRecognitionInternal(mode: ListeningMode) {
         mainHandler.post {
+            // Multiple lifecycle and TTS callbacks can request the same mode in one frame.
+            // Keep an already-started recognizer instead of destroying/recreating it.
+            if (_listeningMode.value == mode && recognitionSessionActive) return@post
             if (!SpeechRecognizer.isRecognitionAvailable(context)) {
                 _listeningMode.value = ListeningMode.IDLE
                 if (mode == ListeningMode.LISTENING_COMMAND) {
@@ -350,6 +355,7 @@ class PersianVoiceEngine(private val context: Context) {
 
             try {
                 speechRecognizer?.destroy()
+                recognitionSessionActive = false
                 speechRecognizer = SpeechRecognizer.createSpeechRecognizer(context).apply {
                     setRecognitionListener(createListener(mode))
                 }
@@ -369,8 +375,10 @@ class PersianVoiceEngine(private val context: Context) {
                 _partialText.value = ""
                 _listeningMode.value = mode
                 speechRecognizer?.startListening(intent)
+                recognitionSessionActive = speechRecognizer != null
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to start SpeechRecognizer", e)
+                recognitionSessionActive = false
                 _listeningMode.value = ListeningMode.IDLE
                 if (mode == ListeningMode.LISTENING_COMMAND) {
                     _events.tryEmit(VoiceEvent.Error("خطا در راه‌اندازی میکروفون."))
@@ -385,6 +393,7 @@ class PersianVoiceEngine(private val context: Context) {
                 desiredContinuousWakeMode = false
             }
             _listeningMode.value = ListeningMode.IDLE
+            recognitionSessionActive = false
             _rmsLevel.value = 0f
             _partialText.value = ""
             try {
@@ -411,6 +420,7 @@ class PersianVoiceEngine(private val context: Context) {
             }
 
             override fun onError(error: Int) {
+                recognitionSessionActive = false
                 _rmsLevel.value = 0f
                 _partialText.value = ""
                 if (mode == ListeningMode.LISTENING_COMMAND && desiredHandsFreeConversation && !_isSpeaking.value &&
@@ -464,6 +474,7 @@ class PersianVoiceEngine(private val context: Context) {
             }
 
             override fun onResults(results: Bundle?) {
+                recognitionSessionActive = false
                 _rmsLevel.value = 0f
                 val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
                 val rawText = matches.firstOrNull()?.trim().orEmpty()

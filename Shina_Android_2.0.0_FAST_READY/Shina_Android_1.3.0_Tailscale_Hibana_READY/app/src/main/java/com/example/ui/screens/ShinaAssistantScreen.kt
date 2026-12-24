@@ -48,6 +48,7 @@ import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
@@ -83,6 +84,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.VoiceGender
+import com.example.system.ContactCandidate
 import com.example.system.ListeningMode
 import com.example.ui.AiCallState
 import com.example.ui.ChatMessage
@@ -108,6 +110,8 @@ fun ShinaAssistantScreen(
     onToggleFlashlight: () -> Unit,
     onToggleMusic: () -> Unit,
     onCallMom: () -> Unit,
+    onChooseContact: (ContactCandidate) -> Unit,
+    onCancelContactChoice: () -> Unit,
     onOpenTelegram: () -> Unit,
     onOpenInstagram: () -> Unit,
     onOpenDrivingMode: () -> Unit,
@@ -577,5 +581,34 @@ private fun ChatMessageBubble(message: ChatMessage) {
                 Text(message.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
             }
         }
+      }
+
+    uiState.pendingContactChoice?.let { pending ->
+        AlertDialog(
+            onDismissRequest = onCancelContactChoice,
+            title = { Text("انتخاب مخاطب") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("چند مخاطب با این نام وجود دارد. شخص درست را انتخاب کن:")
+                    pending.candidates.forEach { candidate ->
+                        TextButton(
+                            onClick = { onChooseContact(candidate) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.Start
+                            ) {
+                                Text(candidate.displayName, fontWeight = FontWeight.SemiBold)
+                                Text(candidate.phoneNumber, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = onCancelContactChoice) { Text("لغو") }
+            }
+        )
     }
 }

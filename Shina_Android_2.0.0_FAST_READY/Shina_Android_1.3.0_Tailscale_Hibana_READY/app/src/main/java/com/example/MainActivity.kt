@@ -49,6 +49,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ui.ShinaTab
@@ -179,6 +183,12 @@ fun ShinaRootApp(
         viewModel.onContactsPermissionResult(granted)
     }
 
+    val devicePermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        viewModel.onDevicePermissionResult(granted)
+    }
+
     // Microphone access is requested only after the user explicitly enables wake-word
     // listening or starts a hands-free session. SMS login alone never opens the microphone prompt.
 
@@ -199,6 +209,38 @@ fun ShinaRootApp(
         val pending = uiState.pendingPermissionAction
         if (pending != null) {
             contactsPermissionLauncher.launch(pending.permission)
+        }
+    }
+
+    LaunchedEffect(uiState.pendingDevicePermissionAction) {
+        val pending = uiState.pendingDevicePermissionAction
+        if (pending != null) {
+            devicePermissionLauncher.launch(pending.permission)
+        }
+    }
+
+    // Re-arm the selected wake-word session whenever the Activity returns to the foreground.
+    // The persistent notification remains visible while Android allows microphone FGS operation.
+    val activityLifecycleOwner = context as? LifecycleOwner
+    DisposableEffect(
+        activityLifecycleOwner,
+        hasMicPermission,
+        uiState.settings.wakeWordEnabled,
+        uiState.isHandsFreeConversationActive
+    ) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (
+                event == Lifecycle.Event.ON_RESUME &&
+                hasMicPermission &&
+                uiState.settings.wakeWordEnabled &&
+                !uiState.isHandsFreeConversationActive
+            ) {
+                viewModel.onMicPermissionGranted(autoStartWakeWord = true)
+            }
+        }
+        activityLifecycleOwner?.lifecycle?.addObserver(observer)
+        onDispose {
+            activityLifecycleOwner?.lifecycle?.removeObserver(observer)
         }
     }
 
@@ -309,6 +351,8 @@ fun ShinaRootApp(
                 onToggleFlashlight = { viewModel.quickToggleFlashlight() },
                 onToggleMusic = { viewModel.quickToggleMusic() },
                 onCallMom = { viewModel.quickCallContact("مامان") },
+                onChooseContact = { viewModel.chooseContact(it) },
+                onCancelContactChoice = { viewModel.cancelContactChoice() },
                 onOpenTelegram = { viewModel.quickOpenApp("تلگرام") },
                 onOpenInstagram = { viewModel.quickOpenApp("اینستاگرام") },
                 onOpenDrivingMode = {
