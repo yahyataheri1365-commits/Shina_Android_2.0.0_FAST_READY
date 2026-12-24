@@ -291,7 +291,11 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
                         handleWakeWordGreeting()
                     }
                     is VoiceEvent.CommandRecognized -> {
-                        submitUserInput(event.text, fromVoice = true)
+                        val spoken = DeviceActionExecutor.normalizePersian(event.text).lowercase().trim()
+                        val commandText = if (event.triggeredByWakeWord &&
+                            spoken in listOf("چیه", "چی هستی", "کی هستی", "اسم تو چیه", "خودت رو معرفی کن")
+                        ) "شینا $spoken" else event.text
+                        submitUserInput(commandText, fromVoice = true)
                     }
                     is VoiceEvent.Error -> {
                         if (_uiState.value.isHandsFreeConversationActive) {
@@ -681,11 +685,28 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
             Regex("""^${prefix}(?:به من )?(?:گفتم|بگم|بگویم|میگم|می گم)\s+(.+?)\s+(?:بعدش|سپس|اون وقت|آن وقت)\s+(.+)$"""),
             Regex("""^${prefix}(?:به من )?(?:گفتم|بگم|بگویم|میگم|می گم)\s+(.+?)\s+(?:این کار رو انجام بده|این کار را انجام بده|انجام بده|اجرا کن)\s+(.+)$""")
         )
-        val match = patterns.firstNotNullOfOrNull { it.find(text) } ?: return null
-        val trigger = normalizeShortcutPhrase(match.groupValues[1])
-        var action = match.groupValues[2].trim()
-        action = action.replace(Regex("^(?:این کار رو انجام بده|این کار را انجام بده|انجام بده|اجرا کن)\\s*"), "").trim()
-        return if (trigger.isNotBlank() && action.isNotBlank()) trigger to action else null
+        val match = patterns.firstNotNullOfOrNull { it.find(text) }
+        if (match != null) {
+            val trigger = normalizeShortcutPhrase(match.groupValues[1])
+            var action = match.groupValues[2].trim()
+            action = action.replace(Regex("^(?:این کار رو انجام بده|این کار را انجام بده|انجام بده|اجرا کن)\\s*"), "").trim()
+            if (trigger.isNotBlank() && action.isNotBlank()) return trigger to action
+        }
+
+        // Speech engines often omit punctuation; recognize a known safe command suffix.
+        val withoutDelimiter = Regex("""^${prefix}(?:به من )?(?:گفتم|بگم|بگویم|میگم|می گم)\\s+(.+)$""")
+            .find(text)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        val knownActions = listOf(
+            "صدای موسیقی رو زیاد کن", "صدای موسیقی را زیاد کن", "صدای موسیقی رو کم کن", "صدای موسیقی را کم کن",
+            "چراغ قوه رو روشن کن", "چراغ قوه را روشن کن", "چراغ قوه رو خاموش کن", "چراغ قوه را خاموش کن",
+            "حالت رانندگی رو فعال کن", "حالت رانندگی را فعال کن",
+            "تلگرام رو باز کن", "اینستاگرام رو باز کن", "واتساپ رو باز کن", "نشان رو باز کن",
+            "آهنگ پخش کن", "موزیک پخش کن", "موسیقی پخش کن", "آهنگ بذار", "آهنگ بزار",
+            "آهنگ بعدی", "موزیک بعدی", "موسیقی بعدی", "آهنگ قبلی", "موزیک قبلی", "موسیقی قبلی"
+        )
+        val action = knownActions.firstOrNull { withoutDelimiter.endsWith(it) } ?: return null
+        val trigger = normalizeShortcutPhrase(withoutDelimiter.removeSuffix(action))
+        return if (trigger.isNotBlank()) trigger to action else null
     }
 
     private suspend fun saveTaughtVoiceCommand(trigger: String, action: String): Boolean {
