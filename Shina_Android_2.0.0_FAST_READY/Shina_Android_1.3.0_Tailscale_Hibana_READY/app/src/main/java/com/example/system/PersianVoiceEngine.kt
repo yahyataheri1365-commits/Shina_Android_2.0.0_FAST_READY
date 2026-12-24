@@ -500,18 +500,31 @@ class PersianVoiceEngine(private val context: Context) {
                     .orEmpty()
                 if (partial.isNotBlank()) {
                     _partialText.value = partial
-                    if (mode == ListeningMode.LISTENING_COMMAND &&
-                        !partialCommandEmitted &&
-                        isEarlyExecutableVoiceCommand(partial)
+                    val wakeVariants = listOf("شینا", "شیتا", "سینا", "shina", "sheena", "china")
+                    val wakeTriggeredEarly = mode == ListeningMode.WAITING_FOR_WAKE_WORD &&
+                        wakeVariants.any { DeviceActionExecutor.normalizePersian(partial).lowercase().contains(it) }
+                    val quickCommandReady = isEarlyExecutableVoiceCommand(partial)
+                    if (!partialCommandEmitted && quickCommandReady &&
+                        (mode == ListeningMode.LISTENING_COMMAND || wakeTriggeredEarly)
                     ) {
                         partialCommandEmitted = true
                         recognitionSessionActive = false
                         _listeningMode.value = ListeningMode.IDLE
                         _partialText.value = ""
                         runCatching { speechRecognizer?.cancel() }
-                        _events.tryEmit(
-                            VoiceEvent.CommandRecognized(partial, triggeredByWakeWord = false)
-                        )
+                        val commandText = if (wakeTriggeredEarly) {
+                            stripWakeWord(partial, wakeVariants)
+                        } else {
+                            partial
+                        }
+                        if (commandText.isNotBlank()) {
+                            _events.tryEmit(
+                                VoiceEvent.CommandRecognized(
+                                    commandText,
+                                    triggeredByWakeWord = wakeTriggeredEarly
+                                )
+                            )
+                        }
                     }
                 }
             }
