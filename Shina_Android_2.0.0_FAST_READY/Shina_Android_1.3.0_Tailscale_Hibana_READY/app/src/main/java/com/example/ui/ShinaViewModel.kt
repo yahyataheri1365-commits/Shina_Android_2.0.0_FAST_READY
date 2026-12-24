@@ -487,8 +487,9 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
         ).any { it in normalized }
         val wantsMusicStop = mentionsMusic &&
             listOf("توقف", "قطع", "متوقف", "خاموش").any { it in normalized }
-        val wantsMusicStart = mentionsMusic &&
-            listOf("پخش", "بذار", "بزار", "شروع").any { it in normalized }
+        val wantsMusicStart = mentionsMusic && (
+            listOf("پخش", "بذار", "بزار", "شروع", "میخوام", "می خواهم", "می‌خوام").any { it in normalized }
+        )
 
         if (!wantsFlashlightOn && !wantsFlashlightOff && !wantsMusicStop &&
             !wantsMusicStart && !wantsMusicNext && !wantsMusicPrevious
