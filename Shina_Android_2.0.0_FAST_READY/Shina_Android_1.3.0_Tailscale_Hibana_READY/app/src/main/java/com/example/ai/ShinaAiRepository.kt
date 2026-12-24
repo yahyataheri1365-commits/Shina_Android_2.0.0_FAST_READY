@@ -44,7 +44,9 @@ data class ShinaParsedResponse(
     val action: ShinaIntentAction,
     val target: String?,
     val replyFa: String,
-    val content: String? = null
+    val content: String? = null,
+    val providerName: String? = null,
+    val model: String? = null
 )
 
 class ShinaAiRepository(context: Context) {
@@ -54,6 +56,8 @@ class ShinaAiRepository(context: Context) {
     suspend fun hasCachedSession(): Boolean = serverClient.hasCachedToken()
 
     suspend fun checkServerHealth(): Boolean = serverClient.checkServerHealth()
+
+    suspend fun fetchProviders(): ShinaProviderCatalog = serverClient.fetchProviders()
 
 
     suspend fun requestLoginOtp(phone: String): String =
@@ -176,7 +180,8 @@ class ShinaAiRepository(context: Context) {
 
     suspend fun processCommand(
         userText: String,
-        recentHistory: List<Pair<String, String>>
+        recentHistory: List<Pair<String, String>>,
+        providerId: String = "auto"
     ): ShinaParsedResponse {
         // Device actions that are safe and explicitly supported run locally, without network.
         parseLocalDeviceCommand(userText)?.let { return it }
@@ -189,11 +194,13 @@ class ShinaAiRepository(context: Context) {
             )
         }
         try {
-            val serverReply = serverClient.sendMessage(userText)
+            val serverReply = serverClient.sendMessage(userText, providerId)
             return ShinaParsedResponse(
                 action = ShinaIntentAction.CHAT,
                 target = null,
-                replyFa = serverReply.text
+                replyFa = serverReply.text,
+                providerName = serverReply.providerName,
+                model = serverReply.model
             )
         } catch (e: ShinaAuthenticationException) {
             throw e
