@@ -205,7 +205,11 @@ class ShinaAiRepository(context: Context) {
         } catch (e: ShinaAuthenticationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "Private Shina server unavailable; trying Firebase fallback", e)
+            if (providerId != "auto") {
+                Log.w(TAG, "Explicitly selected provider failed; refusing to silently switch models", e)
+                throw e
+            }
+            Log.w(TAG, "Automatic Shina server routing unavailable; trying Firebase fallback", e)
         }
 
         // Online backup path. This is not an offline model and requires internet/App Check.
