@@ -1471,7 +1471,7 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
         remoteTtsFile = null
         val gender = _uiState.value.settings.voiceGender
         // Use the phone's installed Persian voice when it has a matching gender-specific voice.
-        if (voiceEngine.hasNativeVoiceForGender(gender) || !voiceEngine.isPersianTtsInitialized()) {
+        if (voiceEngine.hasNativeVoiceForGender(gender)) {
             voiceEngine.speak(text, thenListenForCommand)
             return
         }
