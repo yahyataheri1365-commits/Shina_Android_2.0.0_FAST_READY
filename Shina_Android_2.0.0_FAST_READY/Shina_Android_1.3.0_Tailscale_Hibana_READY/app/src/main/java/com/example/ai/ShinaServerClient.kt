@@ -34,6 +34,32 @@ class ShinaServerClient(context: Context) {
 
     suspend fun hasCachedToken(): Boolean = withContext(Dispatchers.IO) { tokenStore.read() != null }
 
+    /**
+     * Performs a short unauthenticated health probe. This confirms that the Shina
+     * backend is reachable; it does not download chat models or music files.
+     */
+    suspend fun checkServerHealth(): Boolean = withContext(Dispatchers.IO) {
+        var connection: HttpURLConnection? = null
+        try {
+            connection = (URL(BASE_URL.trimEnd('/') + "/api/health").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = HEALTH_CONNECT_TIMEOUT_MS
+                readTimeout = HEALTH_READ_TIMEOUT_MS
+                useCaches = false
+                setRequestProperty("Accept", "application/json")
+            }
+            val statusCode = connection.responseCode
+            if (statusCode !in 200..299) return@withContext false
+            val response = connection.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+            JSONObject(response).optString("status").equals("ok", ignoreCase = true)
+        } catch (_: Exception) {
+            false
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+
     suspend fun hasValidOrCachedSession(): Boolean = withContext(Dispatchers.IO) {
         val token = tokenStore.read() ?: return@withContext false
         try {
@@ -262,6 +288,8 @@ class ShinaServerClient(context: Context) {
         private const val CONNECT_TIMEOUT_MS = 8_000
         private const val READ_TIMEOUT_MS = 55_000
         private const val TTS_READ_TIMEOUT_MS = 55_000
+        private const val HEALTH_CONNECT_TIMEOUT_MS = 3_000
+        private const val HEALTH_READ_TIMEOUT_MS = 3_000
     }
 }
 
