@@ -186,13 +186,13 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
             val serverReachable = withTimeoutOrNull(4_000L) {
-                runCatching { aiRepository.checkServerHealth() }.getOrDefault(false)
+                aiRepository.checkServerHealth()
             } ?: false
 
             val hasSession = if (cachedSession) {
                 if (serverReachable) {
                     withTimeoutOrNull(4_000L) {
-                        runCatching { aiRepository.hasServerSession() }.getOrDefault(false)
+                        aiRepository.hasServerSession()
                     } ?: true
                 } else {
                     true
