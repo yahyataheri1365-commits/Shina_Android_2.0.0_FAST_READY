@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.ai.ShinaAiRepository
 import com.example.ai.ShinaIntentAction
 import com.example.ai.ShinaAuthenticationException
+import com.example.ai.ShinaProviderInfo
 import com.example.data.SettingsRepository
 import com.example.data.ShinaSettings
 import com.example.data.VoiceGender
@@ -108,6 +109,10 @@ data class ShinaUiState(
     val startupProgress: Float = 0.06f,
     val isServerReachable: Boolean = false,
     val isServerConnected: Boolean = false,
+    val availableAiProviders: List<ShinaProviderInfo> = emptyList(),
+    val selectedAiProviderId: String = "auto",
+    val canChooseAiProvider: Boolean = false,
+    val isLoadingAiProviders: Boolean = false,
     val showServerLoginDialog: Boolean = true,
     val serverLoginLoading: Boolean = false,
     val serverLoginError: String? = null,
