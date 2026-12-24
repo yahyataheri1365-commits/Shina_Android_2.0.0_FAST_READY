@@ -83,7 +83,7 @@ data class ShinaUiState(
     val messages: List<ChatMessage> = listOf(
         ChatMessage(
             isUser = false,
-            text = "سلام! من شینا هستم. کافیست مرا صدا بزنید «شینا» تا بگویم جانم بفرمایید در خدمتم، یا دستورتان را بنویسید.",
+            text = "سلام جیگر، خوش اومدی عزیزم ❤️ اول شماره موبایلت رو وارد کن تا کد ورود برات بیاد و بریم مراحل بعد، خوشگلم.",
             actionBadge = "آماده"
         )
     ),
@@ -193,6 +193,10 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun speakWelcomeGreeting() {
+        speakAssistant("سلام جیگر، خوش اومدی عزیزم. ❤️ اول شماره موبایلت رو وارد کن تا کد ورود برات بیاد و بریم مراحل بعد، خوشگلم.")
+    }
+
     fun openServerLoginDialog() {
         _uiState.update { it.copy(showServerLoginDialog = true, serverLoginError = null) }
     }
@@ -254,7 +258,7 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 if (_uiState.value.settings.voiceReplyEnabled) {
-                    speakAssistant("ورود به شینا موفق بود. بفرمایید.")
+                    speakAssistant("آفرین جیگر، وارد شدی. ❤️ حالا لطفاً اجازه میکروفون رو فعال کن تا صدات رو بشنوم و بتونیم با هم صحبت کنیم. دسترسی‌های مخاطبین، دوربین و مکان رو هم فقط وقتی از اون قابلیت‌ها استفاده کنی، جداگانه ازت می‌پرسم.")
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Shina SMS OTP verification failed", e)
@@ -432,12 +436,74 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
         return destination?.takeIf { it.isNotBlank() && it.length <= 160 }
     }
 
+    /**
+     * Deterministic device controls that must remain usable without the Shina server.
+     * Only unambiguous flashlight and generic music commands are handled here; free-form
+     * conversation and commands requiring AI interpretation still need the online service.
+     */
+    private fun handleLocalDeviceCommand(
+        rawText: String,
+        normalized: String,
+        fromVoice: Boolean
+    ): Boolean {
+        val mentionsFlashlight = "چراغ قوه" in normalized || "فلش" in normalized
+        val wantsFlashlightOn = mentionsFlashlight &&
+            listOf("روشن", "فعال").any { it in normalized }
+        val wantsFlashlightOff = mentionsFlashlight &&
+            listOf("خاموش", "غیرفعال", "غیر فعال").any { it in normalized }
+
+        val mentionsMusic = listOf("موزیک", "موسیقی", "آهنگ").any { it in normalized }
+        val wantsMusicStop = mentionsMusic &&
+            listOf("توقف", "قطع", "متوقف", "خاموش").any { it in normalized }
+        val wantsMusicStart = mentionsMusic &&
+            listOf("پخش", "بذار", "بزار", "شروع").any { it in normalized }
+
+        if (!wantsFlashlightOn && !wantsFlashlightOff && !wantsMusicStop && !wantsMusicStart) {
+            return false
+        }
+
+        _uiState.update { state ->
+            state.copy(
+                aiState = AiCallState.Idle,
+                messages = (state.messages + ChatMessage(isUser = true, text = rawText)).takeLast(40)
+            )
+        }
+
+        val result: DeviceActionResult
+        val badge: String
+        when {
+            wantsFlashlightOn || wantsFlashlightOff -> {
+                result = actionExecutor.setFlashlight(wantsFlashlightOn)
+                badge = "چراغ قوه"
+            }
+            wantsMusicStop -> {
+                result = actionExecutor.stopBuiltInMusic()
+                badge = "موزیک"
+            }
+            else -> {
+                result = actionExecutor.playMusic()
+                badge = "موزیک"
+            }
+        }
+
+        val reply = when (result) {
+            is DeviceActionResult.Success -> result.messageFa
+            is DeviceActionResult.Failure -> result.messageFa
+            is DeviceActionResult.NeedsPermission -> result.messageFa
+        }
+        appendAssistantMessage(reply, badge = badge, speak = fromVoice, listenNext = fromVoice)
+        return true
+    }
+
     fun submitUserInput(rawText: String, fromVoice: Boolean = false) {
         val trimmed = rawText.trim()
         if (trimmed.isEmpty()) return
 
         // Local voice controls keep a hands-free session manageable without touching the screen.
         val normalized = DeviceActionExecutor.normalizePersian(trimmed).lowercase()
+
+        // Keep simple hardware/media controls functional when the phone has no internet.
+        if (handleLocalDeviceCommand(trimmed, normalized, fromVoice)) return
 
         // Navigation is a deterministic device action: handle it locally without waiting for AI/network.
         val navigationDestination = extractNavigationDestination(trimmed)

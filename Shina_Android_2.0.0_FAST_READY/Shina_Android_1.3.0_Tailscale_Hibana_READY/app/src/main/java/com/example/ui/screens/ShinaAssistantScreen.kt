@@ -3,6 +3,7 @@ package com.example.ui.screens
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -209,6 +210,7 @@ fun ShinaAssistantScreen(
                 else -> "برای شروع، مکالمهٔ آزاد را فعال کنید"
             }
             ShinaMascotHero(
+                isSpeaking = uiState.isSpeaking,
                 status = liveStatusText,
                 onClick = {
                     if (!hasMicPermission) onRequestMicPermission() else onOrbClick()
@@ -359,6 +361,7 @@ fun ShinaAssistantScreen(
 
 @Composable
 private fun ShinaMascotHero(
+    isSpeaking: Boolean,
     status: String,
     onClick: () -> Unit
 ) {
@@ -372,6 +375,11 @@ private fun ShinaMascotHero(
         ),
         label = "mascot_float"
     )
+    val speechPulse by animateFloatAsState(
+        targetValue = if (isSpeaking) 1.055f else 1f,
+        animationSpec = tween(durationMillis = 220),
+        label = "mascot_speech_pulse"
+    )
     val glow by transition.animateFloat(
         initialValue = 0.24f,
         targetValue = 0.48f,
@@ -381,6 +389,8 @@ private fun ShinaMascotHero(
         ),
         label = "mascot_glow"
     )
+
+    val activeGlow = (glow * if (isSpeaking) 1.45f else 1f).coerceAtMost(0.78f)
 
     Column(
         modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 5.dp),
@@ -397,13 +407,13 @@ private fun ShinaMascotHero(
                     .background(
                         Brush.radialGradient(
                             colors = listOf(
-                                Color(0xFF1B9CB5).copy(alpha = glow),
-                                Color(0xFF12617E).copy(alpha = glow * 0.42f),
+                                Color(0xFF1B9CB5).copy(alpha = activeGlow),
+                                Color(0xFF12617E).copy(alpha = activeGlow * 0.42f),
                                 Color.Transparent
                             )
                         )
                     )
-                    .border(1.dp, ShinaCyan.copy(alpha = glow), CircleShape)
+                    .border(1.dp, ShinaCyan.copy(alpha = activeGlow), CircleShape)
             )
             Image(
                 painter = painterResource(R.drawable.shina_robot_mascot),
@@ -413,8 +423,8 @@ private fun ShinaMascotHero(
                     .size(176.dp)
                     .offset(y = floatY.dp)
                     .graphicsLayer {
-                        scaleX = 1f + glow * 0.025f
-                        scaleY = 1f + glow * 0.025f
+                        scaleX = speechPulse + glow * 0.025f
+                        scaleY = speechPulse + glow * 0.025f
                     }
                     .clickable(onClick = onClick)
             )
