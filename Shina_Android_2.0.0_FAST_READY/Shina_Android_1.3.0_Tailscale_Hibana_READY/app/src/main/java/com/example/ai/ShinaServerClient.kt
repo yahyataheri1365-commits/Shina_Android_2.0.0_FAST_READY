@@ -5,6 +5,7 @@ import com.example.data.VoiceGender
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -52,6 +53,8 @@ class ShinaServerClient(context: Context) {
             if (statusCode !in 200..299) return@withContext false
             val response = connection.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
             JSONObject(response).optString("status").equals("ok", ignoreCase = true)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: Exception) {
             false
         } finally {
@@ -73,6 +76,8 @@ class ShinaServerClient(context: Context) {
                 // Preserve the cached session while the private server is temporarily unreachable.
                 true
             }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (_: Exception) {
             true
         }
