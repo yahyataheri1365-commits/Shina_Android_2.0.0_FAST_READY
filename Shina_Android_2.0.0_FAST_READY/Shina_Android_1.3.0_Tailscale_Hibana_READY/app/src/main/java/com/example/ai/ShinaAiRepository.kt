@@ -47,6 +47,10 @@ class ShinaAiRepository(context: Context) {
     private val serverClient = ShinaServerClient(context)
 
     suspend fun hasServerSession(): Boolean = serverClient.hasValidOrCachedSession()
+    suspend fun hasCachedSession(): Boolean = serverClient.hasCachedToken()
+
+    suspend fun checkServerHealth(): Boolean = serverClient.checkServerHealth()
+
 
     suspend fun requestLoginOtp(phone: String): String =
         serverClient.requestLoginOtp(phone)
