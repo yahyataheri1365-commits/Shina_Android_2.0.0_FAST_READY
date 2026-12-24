@@ -22,6 +22,20 @@ import javax.crypto.spec.GCMParameterSpec
 
 class ShinaAuthenticationException(message: String) : IOException(message)
 
+data class ShinaProviderInfo(
+    val id: String,
+    val name: String,
+    val model: String,
+    val enabled: Boolean
+)
+
+data class ShinaProviderCatalog(
+    val providers: List<ShinaProviderInfo>,
+    val defaultProviderId: String,
+    val canChooseProvider: Boolean
+)
+
+
 /**
  * Connects the Android app to the user's private Shina Next server.
  * Hibana credentials remain on the Windows server; only a short-lived-ish
@@ -60,6 +74,42 @@ class ShinaServerClient(context: Context) {
         } finally {
             connection?.disconnect()
         }
+    }
+
+    /**
+     * Reads the current server-side provider catalog. The backend deliberately
+     * returns an empty list for non-admin accounts, so no provider secrets leak.
+     */
+    suspend fun fetchProviders(): ShinaProviderCatalog = withContext(Dispatchers.IO) {
+        val token = tokenStore.read()
+            ?: throw ShinaAuthenticationException("برای مشاهده مدل‌های شینا ابتدا وارد حساب شوید.")
+        val response = try {
+            requestJson("GET", "/api/providers", null, token)
+        } catch (error: ApiException) {
+            if (error.statusCode == 401 || error.statusCode == 403) {
+                tokenStore.clear()
+                throw ShinaAuthenticationException("نشست شینا منقضی شده است؛ دوباره وارد شوید.")
+            }
+            throw error
+        }
+        val providersJson = response.optJSONArray("providers") ?: JSONArray()
+        val providers = buildList {
+            for (index in 0 until providersJson.length()) {
+                val item = providersJson.optJSONObject(index) ?: continue
+                val id = item.optString("id").trim()
+                val name = item.optString("name").trim()
+                val model = item.optString("model").trim()
+                val enabled = item.optBoolean("enabled", true)
+                if (id.isNotBlank() && name.isNotBlank() && enabled) {
+                    add(ShinaProviderInfo(id = id, name = name, model = model, enabled = true))
+                }
+            }
+        }
+        ShinaProviderCatalog(
+            providers = providers,
+            defaultProviderId = response.optString("default_provider_id").trim(),
+            canChooseProvider = response.optBoolean("can_edit", false) && providers.isNotEmpty()
+        )
     }
 
 
@@ -195,12 +245,12 @@ class ShinaServerClient(context: Context) {
         currentChatId = null
     }
 
-    suspend fun sendMessage(message: String): ServerChatReply = withContext(Dispatchers.IO) {
+    suspend fun sendMessage(message: String, providerId: String = "auto"): ServerChatReply = withContext(Dispatchers.IO) {
         val token = tokenStore.read()
             ?: throw ShinaAuthenticationException("برای گفت‌وگوی آنلاین، ابتدا وارد حساب شینا شوید.")
         val body = JSONObject()
             .put("message", message)
-            .put("provider_id", "auto")
+            .put("provider_id", providerId.ifBlank { "auto" })
         currentChatId?.let { body.put("chat_id", it) }
 
         val result = try {
