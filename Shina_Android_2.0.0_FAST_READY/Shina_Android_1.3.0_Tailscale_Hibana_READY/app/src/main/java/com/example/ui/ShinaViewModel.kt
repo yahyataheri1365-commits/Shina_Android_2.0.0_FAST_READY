@@ -426,7 +426,7 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
         // Short, varied Persian voice greetings make the wake-word response feel personal.
         // Keep each phrase TTS-friendly and resume command listening after playback.
         val greetings = listOf(
-            "جانم جیگر؟",
+            "بله عزیزم؟",
             "جانم عزیزم؟",
             "بله قربونت، گوش می‌کنم.",
             "جان دلم؟ بگو عزیزم.",
@@ -477,12 +477,23 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
             listOf("خاموش", "غیرفعال", "غیر فعال").any { it in normalized }
 
         val mentionsMusic = listOf("موزیک", "موسیقی", "آهنگ").any { it in normalized }
+        val wantsMusicNext = listOf(
+            "آهنگ بعدی", "موزیک بعدی", "موسیقی بعدی",
+            "بعدی رو بذار", "بعدی رو بزار", "برو آهنگ بعد"
+        ).any { it in normalized }
+        val wantsMusicPrevious = listOf(
+            "آهنگ قبلی", "موزیک قبلی", "موسیقی قبلی",
+            "قبلی رو بذار", "قبلی رو بزار", "آهنگ قبل"
+        ).any { it in normalized }
         val wantsMusicStop = mentionsMusic &&
             listOf("توقف", "قطع", "متوقف", "خاموش").any { it in normalized }
-        val wantsMusicStart = mentionsMusic &&
-            listOf("پخش", "بذار", "بزار", "شروع").any { it in normalized }
+        val wantsMusicStart = mentionsMusic && (
+            listOf("پخش", "بذار", "بزار", "شروع", "میخوام", "می خواهم", "می‌خوام").any { it in normalized }
+        )
 
-        if (!wantsFlashlightOn && !wantsFlashlightOff && !wantsMusicStop && !wantsMusicStart) {
+        if (!wantsFlashlightOn && !wantsFlashlightOff && !wantsMusicStop &&
+            !wantsMusicStart && !wantsMusicNext && !wantsMusicPrevious
+        ) {
             return false
         }
 
@@ -504,6 +515,14 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
                 result = actionExecutor.stopBuiltInMusic()
                 badge = "موزیک"
             }
+            wantsMusicNext -> {
+                result = actionExecutor.skipToNextTrack()
+                badge = "آهنگ بعدی"
+            }
+            wantsMusicPrevious -> {
+                result = actionExecutor.skipToPreviousTrack()
+                badge = "آهنگ قبلی"
+            }
             else -> {
                 result = actionExecutor.playMusic()
                 badge = "موزیک"
@@ -523,8 +542,37 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
         val trimmed = rawText.trim()
         if (trimmed.isEmpty()) return
 
-        // Local voice controls keep a hands-free session manageable without touching the screen.
+        // Normalize voice text once so deterministic phone controls do not wait for the AI server.
         val normalized = DeviceActionExecutor.normalizePersian(trimmed).lowercase()
+
+        // Acknowledge that the user was speaking to someone else, then return to wake standby.
+        if (fromVoice && listOf("با تو نیستم", "با شما نیستم", "با شینا نیستم").any { it in normalized }) {
+            _uiState.update { it.copy(isHandsFreeConversationActive = false) }
+            if (_uiState.value.settings.wakeWordEnabled) {
+                runCatching { ShinaWakeWordForegroundService.start(getApplication()) }
+                voiceEngine.startWakeWordStandby()
+            } else {
+                voiceEngine.stopAllListening()
+                ShinaWakeWordForegroundService.stop(getApplication())
+            }
+            appendAssistantMessage("باشه عزیزم.", badge = "بازگشت به انتظار", speak = true)
+            return
+        }
+
+        // Explicit stop phrases disable listening and its persistent service until re-enabled.
+        val stopListeningPhrases = listOf(
+            "متوقف شو", "متوقف شو شینا", "شنیدن رو متوقف کن", "شنیدن را متوقف کن",
+            "دیگه گوش نده", "دیگه نشنو", "ساکت شو شینا", "شینا خاموش شو",
+            "توقف شنیدن", "شنیدن متوقف شود"
+        )
+        if (fromVoice && stopListeningPhrases.any { it in normalized }) {
+            setWakeWordEnabled(false)
+            voiceEngine.stopAllListening()
+            ShinaWakeWordForegroundService.stop(getApplication())
+            _uiState.update { it.copy(isHandsFreeConversationActive = false) }
+            appendAssistantMessage("باشه.", badge = "شنیدن متوقف شد", speak = true)
+            return
+        }
 
         // Keep simple hardware/media controls functional when the phone has no internet.
         if (handleLocalDeviceCommand(trimmed, normalized, fromVoice)) return

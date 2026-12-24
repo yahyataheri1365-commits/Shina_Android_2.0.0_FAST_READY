@@ -262,23 +262,48 @@ class DeviceActionExecutor(private val context: Context) {
         return playMusicFallback()
     }
 
-    private fun dispatchPlayKey() {
-        try {
-            val downEvent = KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY)
-            val upEvent = KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PLAY)
+    private fun dispatchMediaKey(keyCode: Int): Boolean {
+        return try {
+            val downEvent = KeyEvent(KeyEvent.ACTION_DOWN, keyCode)
+            val upEvent = KeyEvent(KeyEvent.ACTION_UP, keyCode)
+            // AudioManager dispatchMediaKeyEvent returns Unit on Android; successful
+            // dispatch without an exception is the strongest signal available here.
             audioManager.dispatchMediaKeyEvent(downEvent)
             audioManager.dispatchMediaKeyEvent(upEvent)
+            true
         } catch (e: Exception) {
-            Log.w(TAG, "Could not dispatch media play key", e)
+            Log.w(TAG, "Could not dispatch media key $keyCode", e)
+            false
+        }
+    }
+
+    private fun dispatchPlayKey() {
+        dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY)
+    }
+
+    /** Sends a next-track command to the active Android media session. */
+    fun skipToNextTrack(): DeviceActionResult {
+        return if (dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)) {
+            DeviceActionResult.Success("فرمان رفتن به آهنگ بعدی به پخش‌کنندهٔ موسیقی ارسال شد.")
+        } else {
+            DeviceActionResult.Failure("پخش‌کنندهٔ فعالی برای رفتن به آهنگ بعدی پیدا نشد.")
+        }
+    }
+
+    /** Sends a previous-track command to the active Android media session. */
+    fun skipToPreviousTrack(): DeviceActionResult {
+        return if (dispatchMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)) {
+            DeviceActionResult.Success("فرمان رفتن به آهنگ قبلی به پخش‌کنندهٔ موسیقی ارسال شد.")
+        } else {
+            DeviceActionResult.Failure("پخش‌کنندهٔ فعالی برای رفتن به آهنگ قبلی پیدا نشد.")
         }
     }
 
     private fun playMusicFallback(): DeviceActionResult {
-        if (_isBuiltInMusicPlaying.value) {
-            return DeviceActionResult.Success("آهنگ ملایم رانندگی در حال پخش است.")
-        }
-        startBuiltInAmbientMusic()
-        return DeviceActionResult.Success("پخش موزیک ملایم و آرامش‌بخش رانندگی آغاز شد.")
+        // Never report synthetic ambient tones as if a requested song were playing.
+        return DeviceActionResult.Failure(
+            "پخش‌کنندهٔ موسیقی سازگار پیدا نشد. برای پخش آهنگ واقعی، یک برنامهٔ موسیقی روی گوشی نصب و فعال کنید."
+        )
     }
 
     private fun startBuiltInAmbientMusic() {

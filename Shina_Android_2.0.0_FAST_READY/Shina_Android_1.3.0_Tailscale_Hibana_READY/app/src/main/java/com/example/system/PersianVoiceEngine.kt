@@ -407,6 +407,9 @@ class PersianVoiceEngine(private val context: Context) {
     }
 
     private fun createListener(mode: ListeningMode): RecognitionListener {
+        // This flag belongs to this recognizer instance so a partial-result action cannot
+        // be emitted again by its later final-result/error callback.
+        var partialCommandEmitted = false
         return object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {}
             override fun onBeginningOfSpeech() {}
@@ -420,6 +423,7 @@ class PersianVoiceEngine(private val context: Context) {
             }
 
             override fun onError(error: Int) {
+                if (partialCommandEmitted) return
                 recognitionSessionActive = false
                 _rmsLevel.value = 0f
                 _partialText.value = ""
@@ -474,6 +478,7 @@ class PersianVoiceEngine(private val context: Context) {
             }
 
             override fun onResults(results: Bundle?) {
+                if (partialCommandEmitted) return
                 recognitionSessionActive = false
                 _rmsLevel.value = 0f
                 val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
@@ -495,11 +500,52 @@ class PersianVoiceEngine(private val context: Context) {
                     .orEmpty()
                 if (partial.isNotBlank()) {
                     _partialText.value = partial
+                    val wakeVariants = listOf("شینا", "شیتا", "سینا", "shina", "sheena", "china")
+                    val wakeTriggeredEarly = mode == ListeningMode.WAITING_FOR_WAKE_WORD &&
+                        wakeVariants.any { DeviceActionExecutor.normalizePersian(partial).lowercase().contains(it) }
+                    val quickCommandReady = isEarlyExecutableVoiceCommand(partial)
+                    if (!partialCommandEmitted && quickCommandReady &&
+                        (mode == ListeningMode.LISTENING_COMMAND || wakeTriggeredEarly)
+                    ) {
+                        partialCommandEmitted = true
+                        recognitionSessionActive = false
+                        _listeningMode.value = ListeningMode.IDLE
+                        _partialText.value = ""
+                        runCatching { speechRecognizer?.cancel() }
+                        val commandText = if (wakeTriggeredEarly) {
+                            stripWakeWord(partial, wakeVariants)
+                        } else {
+                            partial
+                        }
+                        if (commandText.isNotBlank()) {
+                            _events.tryEmit(
+                                VoiceEvent.CommandRecognized(
+                                    commandText,
+                                    triggeredByWakeWord = wakeTriggeredEarly
+                                )
+                            )
+                        }
+                    }
                 }
             }
 
             override fun onEvent(eventType: Int, params: Bundle?) {}
         }
+    }
+
+    private fun isEarlyExecutableVoiceCommand(rawText: String): Boolean {
+        val normalized = DeviceActionExecutor.normalizePersian(rawText).lowercase()
+        val phrases = listOf(
+            "آهنگ بعدی", "موزیک بعدی", "موسیقی بعدی",
+            "آهنگ قبلی", "موزیک قبلی", "موسیقی قبلی",
+            "بعدی رو بذار", "بعدی رو بزار", "قبلی رو بذار", "قبلی رو بزار",
+            "آهنگ بذار", "آهنگ بزار", "موزیک بذار", "موزیک بزار",
+            "موسیقی پخش کن", "یه آهنگ میخوام", "یک آهنگ میخوام",
+            "یه موزیک میخوام", "یک موزیک میخوام",
+            "با تو نیستم", "با شما نیستم", "متوقف شو",
+            "دیگه گوش نده", "توقف شنیدن"
+        )
+        return phrases.any { normalized.contains(it) }
     }
 
     private fun handleRecognizedText(rawText: String, mode: ListeningMode) {
