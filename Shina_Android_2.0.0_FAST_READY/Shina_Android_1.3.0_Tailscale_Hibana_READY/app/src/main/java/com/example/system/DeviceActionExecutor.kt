@@ -298,11 +298,10 @@ class DeviceActionExecutor(private val context: Context) {
     }
 
     private fun playMusicFallback(): DeviceActionResult {
-        if (_isBuiltInMusicPlaying.value) {
-            return DeviceActionResult.Success("آهنگ ملایم رانندگی در حال پخش است.")
-        }
-        startBuiltInAmbientMusic()
-        return DeviceActionResult.Success("پخش موزیک ملایم و آرامش‌بخش رانندگی آغاز شد.")
+        // Never report synthetic ambient tones as if a requested song were playing.
+        return DeviceActionResult.Failure(
+            "پخش‌کنندهٔ موسیقی سازگار پیدا نشد. برای پخش آهنگ واقعی، یک برنامهٔ موسیقی روی گوشی نصب و فعال کنید."
+        )
     }
 
     private fun startBuiltInAmbientMusic() {
