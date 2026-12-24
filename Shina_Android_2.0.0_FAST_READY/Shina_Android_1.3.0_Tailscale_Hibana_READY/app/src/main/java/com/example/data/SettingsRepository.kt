@@ -32,6 +32,7 @@ class SettingsRepository(private val context: Context) {
         val DROWSINESS_THRESHOLD_SEC = floatPreferencesKey("drowsiness_threshold_sec")
         val VOICE_GENDER = stringPreferencesKey("voice_gender")
         val CUSTOM_VOICE_COMMANDS = stringPreferencesKey("custom_voice_commands")
+        val SELECTED_AI_PROVIDER = stringPreferencesKey("selected_ai_provider")
     }
 
     val settingsFlow: Flow<ShinaSettings> = context.dataStore.data.map { prefs ->
@@ -95,5 +96,14 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun clearCustomVoiceCommands() {
         context.dataStore.edit { prefs -> prefs.remove(Keys.CUSTOM_VOICE_COMMANDS) }
+    }
+
+    val selectedAiProviderIdFlow: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[Keys.SELECTED_AI_PROVIDER] ?: "auto"
+    }
+
+    suspend fun saveSelectedAiProviderId(providerId: String) {
+        val safeId = providerId.takeIf { it == "auto" || it.matches(Regex("[A-Za-z0-9_-]{3,64}")) } ?: "auto"
+        context.dataStore.edit { prefs -> prefs[Keys.SELECTED_AI_PROVIDER] = safeId }
     }
 }
