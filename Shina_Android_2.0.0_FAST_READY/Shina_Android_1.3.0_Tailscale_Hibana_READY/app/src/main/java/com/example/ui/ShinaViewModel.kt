@@ -165,6 +165,10 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
             val settings = runCatching { settingsRepository.settingsFlow.first() }
                 .getOrDefault(ShinaSettings())
             voiceEngine.setVoiceGender(settings.voiceGender)
+            val storedCommands = runCatching { settingsRepository.customVoiceCommandsFlow.first() }
+                .getOrDefault(emptyMap())
+            customVoiceCommands = storedCommands
+            voiceEngine.setLearnedQuickPhrases(storedCommands.keys.toList())
 
             _uiState.update {
                 it.copy(
@@ -196,6 +200,8 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 false
             }
+
+            if (!_uiState.value.isBootstrapping) return@launch
 
             _uiState.update {
                 it.copy(
@@ -672,6 +678,8 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
         val patterns = listOf(
             Regex("""^${prefix}(?:به من )?(?:گفتم|بگم|بگویم|میگم|می گم)\s+(.+?)\s*[،,:]\s*(.+)$"""),
             Regex("""^${prefix}(.+?)\s+(?:بهت )?(?:گفتم|بگم|بگویم|میگم|می گم)\s*[،,:]\s*(.+)$""")
+            Regex("""^${prefix}(?:به من )?(?:گفتم|بگم|بگویم|میگم|می گم)\s+(.+?)\s+(?:بعدش|سپس|اون وقت|آن وقت)\s+(.+)$"""),
+            Regex("""^${prefix}(?:به من )?(?:گفتم|بگم|بگویم|میگم|می گم)\s+(.+?)\s+(?:این کار رو انجام بده|این کار را انجام بده|انجام بده|اجرا کن)\s+(.+)$""")
         )
         val match = patterns.firstNotNullOfOrNull { it.find(text) } ?: return null
         val trigger = normalizeShortcutPhrase(match.groupValues[1])
