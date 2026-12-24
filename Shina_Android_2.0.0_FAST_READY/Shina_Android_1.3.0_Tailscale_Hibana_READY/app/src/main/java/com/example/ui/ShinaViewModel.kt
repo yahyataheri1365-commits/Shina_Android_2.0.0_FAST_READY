@@ -817,6 +817,14 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
                 val text = if (res is DeviceActionResult.Success) res.messageFa else aiReplyFa
                 appendAssistantMessage(text, badge = "موزیک", speak = true)
             }
+            ShinaIntentAction.VOLUME_UP -> {
+                val result = actionExecutor.adjustMusicVolume(increase = true)
+                appendAssistantMessage(result.messageFa, badge = "صدای موسیقی", speak = true)
+            }
+            ShinaIntentAction.VOLUME_DOWN -> {
+                val result = actionExecutor.adjustMusicVolume(increase = false)
+                appendAssistantMessage(result.messageFa, badge = "صدای موسیقی", speak = true)
+            }
             ShinaIntentAction.CALL_CONTACT -> {
                 val contactName = target?.takeIf { it.isNotBlank() }
                 if (contactName == null) {
