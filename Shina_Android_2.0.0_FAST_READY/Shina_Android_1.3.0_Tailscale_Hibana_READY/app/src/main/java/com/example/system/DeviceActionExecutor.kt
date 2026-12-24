@@ -1,8 +1,12 @@
 package com.example.system
 
 import android.Manifest
+import android.app.Activity
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
@@ -20,18 +24,22 @@ import android.provider.MediaStore
 import android.provider.Settings
 import android.util.Log
 import android.view.KeyEvent
+import android.telephony.SmsManager
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.sin
+import java.util.concurrent.ConcurrentHashMap
 
 sealed interface DeviceActionResult {
     data class Success(val messageFa: String) : DeviceActionResult
@@ -40,6 +48,12 @@ sealed interface DeviceActionResult {
 }
 
 data class ContactCandidate(val displayName: String, val phoneNumber: String)
+
+data class SmsSendStatus(
+    val operationId: String,
+    val succeeded: Boolean,
+    val messageFa: String
+)
 
 sealed interface ContactLookupResult {
     data class Found(val displayName: String, val phoneNumber: String) : ContactLookupResult
@@ -52,6 +66,55 @@ class DeviceActionExecutor(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+
+    private data class SmsPartsTracker(
+        val totalParts: Int,
+        var completedParts: Int = 0,
+        var failedParts: Int = 0,
+        var lastErrorFa: String = ""
+    )
+
+    private val smsSentAction = "${context.packageName}.SHINA_SMS_SENT"
+    private val smsPartsTrackers = ConcurrentHashMap<String, SmsPartsTracker>()
+    private val _smsSendStatuses = MutableSharedFlow<SmsSendStatus>(extraBufferCapacity = 16)
+    val smsSendStatuses = _smsSendStatuses.asSharedFlow()
+
+    private val smsSentReceiver = object : BroadcastReceiver() {
+        override fun onReceive(receiverContext: Context?, intent: Intent?) {
+            if (intent?.action != smsSentAction) return
+            val operationId = intent.getStringExtra(EXTRA_SMS_OPERATION_ID) ?: return
+            val tracker = smsPartsTrackers[operationId] ?: return
+            val success = resultCode == Activity.RESULT_OK
+            val completed = synchronized(tracker) {
+                tracker.completedParts += 1
+                if (!success) {
+                    tracker.failedParts += 1
+                    tracker.lastErrorFa = when (resultCode) {
+                        SmsManager.RESULT_ERROR_NO_SERVICE -> "سرویس شبکه در دسترس نبود."
+                        SmsManager.RESULT_ERROR_RADIO_OFF -> "رادیوی تلفن یا سیم‌کارت خاموش بود."
+                        SmsManager.RESULT_ERROR_NULL_PDU -> "ساختار پیامک توسط سیستم معتبر شناخته نشد."
+                        else -> "اپراتور یا سیستم تلفن ارسال پیامک را نپذیرفت."
+                    }
+                }
+                tracker.completedParts >= tracker.totalParts
+            }
+            if (completed) {
+                smsPartsTrackers.remove(operationId, tracker)
+                val sent = tracker.failedParts == 0
+                _smsSendStatuses.tryEmit(
+                    SmsSendStatus(
+                        operationId = operationId,
+                        succeeded = sent,
+                        messageFa = if (sent) {
+                            "درخواست ارسال همهٔ بخش‌های پیامک توسط سیستم تلفن پذیرفته شد."
+                        } else {
+                            tracker.lastErrorFa.ifBlank { "ارسال پیامک ناموفق بود." }
+                        }
+                    )
+                )
+            }
+        }
+    }
 
     private val _isTorchOn = MutableStateFlow(false)
     val isTorchOn: StateFlow<Boolean> = _isTorchOn.asStateFlow()
@@ -76,6 +139,16 @@ class DeviceActionExecutor(private val context: Context) {
         } catch (e: Exception) {
             Log.w(TAG, "Unable to register TorchCallback", e)
         }
+        try {
+            ContextCompat.registerReceiver(
+                context.applicationContext,
+                smsSentReceiver,
+                IntentFilter(smsSentAction),
+                ContextCompat.RECEIVER_NOT_EXPORTED
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "Unable to register SMS result receiver", e)
+        }
     }
 
     fun release() {
@@ -85,6 +158,12 @@ class DeviceActionExecutor(private val context: Context) {
         } catch (e: Exception) {
             Log.w(TAG, "Unable to unregister TorchCallback", e)
         }
+        try {
+            context.applicationContext.unregisterReceiver(smsSentReceiver)
+        } catch (e: Exception) {
+            Log.w(TAG, "Unable to unregister SMS result receiver", e)
+        }
+        smsPartsTrackers.clear()
     }
 
     private fun findTorchCameraId(): String? {
@@ -375,34 +454,118 @@ class DeviceActionExecutor(private val context: Context) {
         }
     }
 
-    /** Opens the system dialer only after the user confirms the selected contact. */
-    fun openDialerConfirmed(phoneNumber: String): DeviceActionResult {
-        return try {
-            val dialIntent = Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", phoneNumber, null)).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    private fun normalizePhoneNumber(phoneNumber: String): String {
+        val normalized = normalizePersian(phoneNumber)
+        return buildString {
+            normalized.forEach { digit ->
+                when (digit) {
+                    in '۰'..'۹' -> append(('0'.code + digit.code - '۰'.code).toChar())
+                    in '٠'..'٩' -> append(('0'.code + digit.code - '٠'.code).toChar())
+                    else -> if (digit.isDigit() || digit == '+') append(digit)
+                }
             }
-            context.startActivity(dialIntent)
-            DeviceActionResult.Success("شماره‌گیر باز شد؛ برای شروع تماس، دکمهٔ تماس گوشی را بزنید.")
-        } catch (e: Exception) {
-            Log.e(TAG, "Error launching confirmed dialer", e)
-            DeviceActionResult.Failure("امکان باز کردن شماره‌گیر گوشی وجود ندارد.")
         }
     }
 
-    /** Opens the user's messaging app with the approved text prefilled; it never sends silently. */
-    fun openSmsComposerConfirmed(phoneNumber: String, message: String): DeviceActionResult {
-        val cleanMessage = message.trim()
-        if (cleanMessage.isBlank()) return DeviceActionResult.Failure("متن پیام خالی است.")
+    /** Places a direct voice call only after an explicit call command and a unique contact match. */
+    fun callNumber(phoneNumber: String): DeviceActionResult {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+            return DeviceActionResult.NeedsPermission(
+                Manifest.permission.CALL_PHONE,
+                "برای برقراری تماس مستقیم، مجوز تماس تلفنی لازم است."
+            )
+        }
+        val cleanNumber = normalizePhoneNumber(phoneNumber)
+        if (cleanNumber.count { it.isDigit() } !in 4..20) {
+            return DeviceActionResult.Failure("شمارهٔ مخاطب معتبر نیست؛ تماس برقرار نشد.")
+        }
         return try {
-            val intent = Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", phoneNumber, null)).apply {
-                putExtra("sms_body", cleanMessage)
+            val callIntent = Intent(Intent.ACTION_CALL, Uri.fromParts("tel", cleanNumber, null)).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(intent)
-            DeviceActionResult.Success("برنامهٔ پیامک با گیرنده و متن آماده باز شد؛ ارسال نهایی با دکمهٔ گوشی انجام می‌شود.")
+            context.startActivity(callIntent)
+            DeviceActionResult.Success("درخواست تماس مستقیم به سیستم تلفن داده شد.")
+        } catch (security: SecurityException) {
+            Log.e(TAG, "Direct call permission was rejected", security)
+            DeviceActionResult.NeedsPermission(
+                Manifest.permission.CALL_PHONE,
+                "مجوز برقراری تماس فعال نیست؛ تماس انجام نشد."
+            )
         } catch (e: Exception) {
-            Log.e(TAG, "Error launching SMS composer", e)
-            DeviceActionResult.Failure("برنامهٔ پیامک گوشی در دسترس نیست.")
+            Log.e(TAG, "Error placing direct call", e)
+            DeviceActionResult.Failure("سیستم تلفن نتوانست تماس را برقرار کند.")
+        }
+    }
+
+    /**
+     * Sends one user-requested SMS through the selected/default SIM. Completion is reported
+     * only after Android's SmsManager sent-result callback confirms every message segment.
+     */
+    @Suppress("DEPRECATION")
+    fun sendSms(phoneNumber: String, message: String, operationId: String): DeviceActionResult {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
+            return DeviceActionResult.NeedsPermission(
+                Manifest.permission.SEND_SMS,
+                "برای ارسال مستقیم پیامک، مجوز پیامک لازم است."
+            )
+        }
+
+        val cleanMessage = message.trim()
+        if (cleanMessage.isBlank()) return DeviceActionResult.Failure("متن پیام خالی است؛ پیامکی ارسال نشد.")
+
+        val cleanNumber = normalizePhoneNumber(phoneNumber)
+        if (cleanNumber.count { it.isDigit() } !in 4..20) {
+            return DeviceActionResult.Failure("شمارهٔ مخاطب معتبر نیست؛ پیامکی ارسال نشد.")
+        }
+
+        return try {
+            val manager = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                context.getSystemService(SmsManager::class.java) ?: SmsManager.getDefault()
+            } else {
+                SmsManager.getDefault()
+            }
+            val parts = manager.divideMessage(cleanMessage)
+            if (parts.isEmpty()) return DeviceActionResult.Failure("متن پیام قابل تبدیل به پیامک نیست.")
+            if (parts.size > MAX_SMS_PARTS) {
+                return DeviceActionResult.Failure("پیام بیش از حد طولانی است؛ لطفاً آن را به حداکثر $MAX_SMS_PARTS بخش پیامکی کوتاه کنید.")
+            }
+
+            val tracker = SmsPartsTracker(totalParts = parts.size)
+            smsPartsTrackers[operationId] = tracker
+            val sentIntents = ArrayList<PendingIntent>(parts.size)
+            parts.indices.forEach { index ->
+                val callbackIntent = Intent(smsSentAction)
+                    .setPackage(context.packageName)
+                    .setData(Uri.parse("shina-sms://sent/$operationId/$index"))
+                    .putExtra(EXTRA_SMS_OPERATION_ID, operationId)
+                val requestCode = operationId.hashCode() * 31 + index
+                sentIntents.add(
+                    PendingIntent.getBroadcast(
+                        context,
+                        requestCode,
+                        callbackIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                )
+            }
+
+            if (parts.size == 1) {
+                manager.sendTextMessage(cleanNumber, null, parts[0], sentIntents[0], null)
+            } else {
+                manager.sendMultipartTextMessage(cleanNumber, null, parts, sentIntents, null)
+            }
+            DeviceActionResult.Success("درخواست ارسال پیامک ثبت شد؛ نتیجهٔ واقعی ارسال بررسی می‌شود.")
+        } catch (security: SecurityException) {
+            smsPartsTrackers.remove(operationId)
+            Log.e(TAG, "Direct SMS permission was rejected", security)
+            DeviceActionResult.NeedsPermission(
+                Manifest.permission.SEND_SMS,
+                "مجوز ارسال پیامک فعال نیست؛ پیامکی ارسال نشد."
+            )
+        } catch (e: Exception) {
+            smsPartsTrackers.remove(operationId)
+            Log.e(TAG, "Direct SMS dispatch failed", e)
+            DeviceActionResult.Failure("سیستم پیامک نتوانست درخواست ارسال را ثبت کند. سیم‌کارت پیش‌فرض پیامک و وضعیت شبکه را بررسی کنید.")
         }
     }
 
@@ -525,6 +688,9 @@ class DeviceActionExecutor(private val context: Context) {
 
     companion object {
         private const val TAG = "DeviceActionExecutor"
+        private const val EXTRA_SMS_OPERATION_ID = "com.example.extra.SMS_OPERATION_ID"
+        // Bound multipart sends to avoid accidental oversized messages.
+        private const val MAX_SMS_PARTS = 10
 
         fun normalizePersian(text: String): String {
             return text
