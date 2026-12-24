@@ -116,6 +116,21 @@ class DeviceActionExecutor(private val context: Context) {
         }
     }
 
+
+    /** Adjusts the media stream only; ring and call volume are deliberately untouched. */
+    fun adjustMusicVolume(increase: Boolean): DeviceActionResult {
+        return try {
+            val direction = if (increase) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER
+            audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, 0)
+            DeviceActionResult.Success(
+                if (increase) "صدای موسیقی را بیشتر کردم." else "صدای موسیقی را کمتر کردم."
+            )
+        } catch (error: Exception) {
+            Log.w(TAG, "Could not adjust music stream volume", error)
+            DeviceActionResult.Failure("تغییر صدای موسیقی در این دستگاه امکان‌پذیر نشد.")
+        }
+    }
+
     private val _isTorchOn = MutableStateFlow(false)
     val isTorchOn: StateFlow<Boolean> = _isTorchOn.asStateFlow()
 
