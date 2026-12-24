@@ -26,6 +26,8 @@ enum class ShinaIntentAction {
     WAKE_GREETING,
     PLAY_MUSIC,
     STOP_MUSIC,
+    VOLUME_UP,
+    VOLUME_DOWN,
     CALL_CONTACT,
     SEND_MESSAGE,
     OPEN_APP,
@@ -226,6 +228,25 @@ class ShinaAiRepository(context: Context) {
         return ShinaParsedResponse(action = action, target = target, replyFa = replyFa, content = content)
     }
 
+    /**
+     * True only for commands that can be executed deterministically on-device.
+     * User-taught shortcuts are intentionally blocked from arbitrary chat or risky actions.
+     */
+    fun supportsOfflineShortcutCommand(rawText: String): Boolean {
+        return when (parseLocalDeviceCommand(rawText)?.action) {
+            ShinaIntentAction.PLAY_MUSIC,
+            ShinaIntentAction.STOP_MUSIC,
+            ShinaIntentAction.VOLUME_UP,
+            ShinaIntentAction.VOLUME_DOWN,
+            ShinaIntentAction.OPEN_APP,
+            ShinaIntentAction.TORCH_ON,
+            ShinaIntentAction.TORCH_OFF,
+            ShinaIntentAction.START_DRIVING_MODE,
+            ShinaIntentAction.STOP_DRIVING_MODE -> true
+            else -> false
+        }
+    }
+
     private fun parseLocalDeviceCommand(rawText: String): ShinaParsedResponse? {
         val text = DeviceActionExecutor.normalizePersian(rawText).lowercase()
             .replace("‌", " ").replace(Regex("\\s+"), " ").trim()
@@ -251,6 +272,14 @@ class ShinaAiRepository(context: Context) {
         if (hasAny(listOf("موزیک", "موسیقی", "آهنگ")) &&
             hasAny(listOf("قطع", "متوقف", "بس کن", "خاموش", "دیگه پخش نکن"))) {
             return result(ShinaIntentAction.STOP_MUSIC, reply = "پخش موسیقی را متوقف می‌کنم.")
+        }
+
+        val mentionsMusicVolume = hasAny(listOf("صدای موسیقی", "صدای موزیک", "صدای آهنگ", "صدای پخش"))
+        if (mentionsMusicVolume && hasAny(listOf("زیاد", "بیشتر", "بالا", "بلندتر"))) {
+            return result(ShinaIntentAction.VOLUME_UP, reply = "صدای موسیقی را بیشتر می‌کنم.")
+        }
+        if (mentionsMusicVolume && hasAny(listOf("کم", "کمتر", "پایین", "آهسته‌تر"))) {
+            return result(ShinaIntentAction.VOLUME_DOWN, reply = "صدای موسیقی را کمتر می‌کنم.")
         }
         if (hasAny(listOf("موزیک", "موسیقی", "آهنگ")) &&
             hasAny(listOf("پخش", "بذار", "بگذار", "اجرا کن", "میخوام", "می خوام", "می خواهم", "می‌خوام", "می‌خواهم", "بزن", "پخش کن"))) {
