@@ -681,7 +681,7 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
         val prefix = "(?:لطفا\\s+)?(?:یاد بگیر|یادت بده|آموزش بده|به خاطر بسپار)\\s+(?:که\\s+)?(?:هر وقت\\s+)?وقتی\\s+"
         val patterns = listOf(
             Regex("""^${prefix}(?:به من )?(?:گفتم|بگم|بگویم|میگم|می گم)\s+(.+?)\s*[،,:]\s*(.+)$"""),
-            Regex("""^${prefix}(.+?)\s+(?:بهت )?(?:گفتم|بگم|بگویم|میگم|می گم)\s*[،,:]\s*(.+)$""")
+            Regex("""^${prefix}(.+?)\s+(?:بهت )?(?:گفتم|بگم|بگویم|میگم|می گم)\s*[،,:]\s*(.+)$"""),
             Regex("""^${prefix}(?:به من )?(?:گفتم|بگم|بگویم|میگم|می گم)\s+(.+?)\s+(?:بعدش|سپس|اون وقت|آن وقت)\s+(.+)$"""),
             Regex("""^${prefix}(?:به من )?(?:گفتم|بگم|بگویم|میگم|می گم)\s+(.+?)\s+(?:این کار رو انجام بده|این کار را انجام بده|انجام بده|اجرا کن)\s+(.+)$""")
         )
@@ -694,7 +694,7 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         // Speech engines often omit punctuation; recognize a known safe command suffix.
-        val withoutDelimiter = Regex("""^${prefix}(?:به من )?(?:گفتم|بگم|بگویم|میگم|می گم)\\s+(.+)$""")
+        val withoutDelimiter = Regex("""^${prefix}(?:به من )?(?:گفتم|بگم|بگویم|میگم|می گم)\s+(.+)$""")
             .find(text)?.groupValues?.getOrNull(1)?.trim().orEmpty()
         val knownActions = listOf(
             "صدای موسیقی رو زیاد کن", "صدای موسیقی را زیاد کن", "صدای موسیقی رو کم کن", "صدای موسیقی را کم کن",
