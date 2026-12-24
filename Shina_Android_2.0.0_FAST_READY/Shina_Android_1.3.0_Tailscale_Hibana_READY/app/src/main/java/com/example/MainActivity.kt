@@ -449,7 +449,19 @@ fun ShinaRootApp(
                     runCatching {
                         context.startActivity(android.content.Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA))
                     }.onFailure {
-                        android.widget.Toast.makeText(context, "موتور نصب صدای گفتار در دسترس نیست؛ ابتدا Speech Services by Google را نصب کنید.", android.widget.Toast.LENGTH_LONG).show()
+                        android.widget.Toast.makeText(context, "موتور نصب صدای گفتار در دسترس نیست؛ ابتدا یک موتور TTS سازگار نصب کنید.", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                },
+                onRecognitionSettings = {
+                    val settingsIntent = android.content.Intent("android.speech.action.RECOGNIZER_SETTINGS")
+                    runCatching {
+                        if (settingsIntent.resolveActivity(context.packageManager) != null) {
+                            context.startActivity(settingsIntent)
+                        } else {
+                            context.startActivity(android.content.Intent(android.provider.Settings.ACTION_SETTINGS))
+                        }
+                    }.onFailure {
+                        android.widget.Toast.makeText(context, "تنظیمات موتور تشخیص گفتار روی این گوشی در دسترس نیست.", android.widget.Toast.LENGTH_LONG).show()
                     }
                 },
                 modifier = Modifier.padding(innerPadding)
