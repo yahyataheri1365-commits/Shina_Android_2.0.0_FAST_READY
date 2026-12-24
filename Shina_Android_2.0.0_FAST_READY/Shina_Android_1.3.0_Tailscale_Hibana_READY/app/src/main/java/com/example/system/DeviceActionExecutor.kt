@@ -266,9 +266,11 @@ class DeviceActionExecutor(private val context: Context) {
         return try {
             val downEvent = KeyEvent(KeyEvent.ACTION_DOWN, keyCode)
             val upEvent = KeyEvent(KeyEvent.ACTION_UP, keyCode)
-            val downAccepted = audioManager.dispatchMediaKeyEvent(downEvent)
-            val upAccepted = audioManager.dispatchMediaKeyEvent(upEvent)
-            downAccepted || upAccepted
+            // AudioManager dispatchMediaKeyEvent returns Unit on Android; successful
+            // dispatch without an exception is the strongest signal available here.
+            audioManager.dispatchMediaKeyEvent(downEvent)
+            audioManager.dispatchMediaKeyEvent(upEvent)
+            true
         } catch (e: Exception) {
             Log.w(TAG, "Could not dispatch media key $keyCode", e)
             false
