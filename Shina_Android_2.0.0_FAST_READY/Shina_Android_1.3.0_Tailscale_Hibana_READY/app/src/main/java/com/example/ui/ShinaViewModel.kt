@@ -493,6 +493,7 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
                 if (_uiState.value.settings.voiceReplyEnabled) {
                     speakAssistant("اتصال به سرور شینا موفق بود. بفرمایید.")
                 }
+                refreshAiProviders()
             } catch (e: Exception) {
                 Log.e(TAG, "Shina server login failed", e)
                 _uiState.update {
