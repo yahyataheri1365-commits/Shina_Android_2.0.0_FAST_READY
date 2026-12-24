@@ -686,6 +686,26 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
         voiceEngine.setLearnedQuickPhrases(customVoiceCommands.keys.toList())
         return true
     }
+    private fun handleOfflineQuickReply(rawText: String, normalized: String, fromVoice: Boolean): Boolean {
+        val reply = when {
+            listOf("شینا چیه", "شینا چی هستی", "تو کی هستی", "اسم تو چیه", "خودت رو معرفی کن").any { normalized.contains(it) } ->
+                "من شینا هستم؛ دستیار هوشمند فارسی‌زبانت برای گفت‌وگو، فرمان‌های گوشی و همراهی روزانه. بعضی کارها را بدون اینترنت هم انجام می‌دهم."
+            listOf("ساعت چنده", "ساعت چند است", "الان ساعت چنده").any { normalized.contains(it) } -> {
+                val time = java.text.SimpleDateFormat("HH:mm", java.util.Locale("fa", "IR")).format(java.util.Date())
+                "الان ساعت $time است."
+            }
+            normalized == "سلام" || normalized == "سلام شینا" -> "سلام عزیزم، من اینجام. بگو چه کاری انجام بدم."
+            else -> null
+        } ?: return false
+        _uiState.update { state ->
+            state.copy(
+                aiState = AiCallState.Idle,
+                messages = (state.messages + ChatMessage(isUser = true, text = rawText)).takeLast(40)
+            )
+        }
+        appendAssistantMessage(reply, badge = "پاسخ سریع آفلاین", speak = fromVoice, listenNext = fromVoice)
+        return true
+    }
     fun submitUserInput(rawText: String, fromVoice: Boolean = false, allowLearnedShortcut: Boolean = true) {
         val trimmed = rawText.trim()
         if (trimmed.isEmpty()) return
@@ -750,6 +770,8 @@ class ShinaViewModel(application: Application) : AndroidViewModel(application) {
                 return
             }
         }
+
+        if (handleOfflineQuickReply(trimmed, normalized, fromVoice)) return
 
 
         // Keep simple hardware/media controls functional when the phone has no internet.
