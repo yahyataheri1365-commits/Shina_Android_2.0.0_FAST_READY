@@ -1,7 +1,7 @@
 name: Shina AI Recorder 0.2.2 APK
 on:
   push:
-    branches: ["shina-ai-0.2.2-rebuild"]
+    branches: ["shina-ai-0.2.2-rebuild", "shina-recorder-reference-ui"]
     paths:
       - "ShinaAI_Recorder/**"
       - ".github/workflows/shina-recorder-build.yml"
