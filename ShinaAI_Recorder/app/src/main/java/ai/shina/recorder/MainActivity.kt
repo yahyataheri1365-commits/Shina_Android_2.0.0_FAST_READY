@@ -181,7 +181,7 @@ class MainActivity : ComponentActivity() {
             if (granted) {
                 busy = true
                 startPersianSpeech(
-                    { transcript = if (transcript.isBlank()) it else "$transcript\\n$it"; busy = false; status = "تبدیل گفتار انجام شد." },
+                    { transcript = if (transcript.isBlank()) it else "$transcript\n$it"; busy = false; status = "تبدیل گفتار انجام شد." },
                     { status = it; busy = false }
                 )
             } else status = "اجازه دسترسی به میکروفون داده نشد."
@@ -286,7 +286,7 @@ class MainActivity : ComponentActivity() {
                             } else {
                                 busy = true
                                 startPersianSpeech(
-                                    { transcript = if (transcript.isBlank()) it else "$transcript\\n$it"; busy = false; status = "تبدیل گفتار انجام شد." },
+                                    { transcript = if (transcript.isBlank()) it else "$transcript\n$it"; busy = false; status = "تبدیل گفتار انجام شد." },
                                     { status = it; busy = false }
                                 )
                             }
@@ -317,7 +317,7 @@ class MainActivity : ComponentActivity() {
                     )
 
                     Text("قابلیت‌های اصلی", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Ink)
-                    Text("• ضبط و ذخیره فایل صوتی M4A\\n• تبدیل گفتار فارسی به متن\\n• ویرایش متن تشخیص‌داده‌شده\\n• خروجی PDF با کیفیت مناسب\\n• نگهداری فایل‌ها در فضای خصوصی برنامه", style = MaterialTheme.typography.bodyMedium, color = MutedInk, textAlign = TextAlign.Start, modifier = Modifier.fillMaxWidth())
+                    Text("• ضبط و ذخیره فایل صوتی M4A\n• تبدیل گفتار فارسی به متن\n• ویرایش متن تشخیص‌داده‌شده\n• خروجی PDF با کیفیت مناسب\n• نگهداری فایل‌ها در فضای خصوصی برنامه", style = MaterialTheme.typography.bodyMedium, color = MutedInk, textAlign = TextAlign.Start, modifier = Modifier.fillMaxWidth())
 
                     Text(
                         "فایل‌های ضبط‌شده در فضای خصوصی برنامه نگهداری می‌شوند.",
