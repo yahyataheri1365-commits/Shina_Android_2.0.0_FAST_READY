@@ -10,12 +10,15 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.graphics.Paint
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.pdf.PdfDocument
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -23,7 +26,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Mic
@@ -34,6 +36,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -43,6 +47,9 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.net.URL
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private val Cream = Color(0xFFFFF8EC)
 private val Ink = Color(0xFF263B38)
@@ -149,6 +156,16 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun ShinaRecorderScreen() {
+        var posterBitmap by remember { mutableStateOf<Bitmap?>(null) }
+        LaunchedEffect(Unit) {
+            posterBitmap = withContext(Dispatchers.IO) {
+                try {
+                    URL("https://uploadkon.ir/uploads/a97925_26%D9%BE%D9%88%D8%B3%D8%AA%D8%B1-%D8%AA%D8%A8%D9%84%DB%8C%D8%BA%D8%A7%D8%AA%DB%8C-%D8%A7%D9%BE%D9%84%DB%8C%DA%A9%DB%8C%D8%B4%D9%86-%D8%B4%DB%8C%D9%86%D8%A7-AI.png")
+                        .openConnection().apply { connectTimeout = 12000; readTimeout = 12000 }
+                        .getInputStream().use { BitmapFactory.decodeStream(it) }
+                } catch (_: Exception) { null }
+            }
+        }
         var recording by remember { mutableStateOf(false) }
         var status by remember { mutableStateOf("شینا آماده است؛ شروع کنید.") }
         var transcript by remember { mutableStateOf("") }
@@ -208,19 +225,27 @@ class MainActivity : ComponentActivity() {
                         textAlign = TextAlign.Center
                     )
 
-                    // Friendly microphone-and-books illustration, built from native Android UI elements.
-                    Box(
-                        Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(30.dp))
-                            .background(Brush.verticalGradient(listOf(Color(0xFFFFF0D8), Color(0xFFE7F4E9)))),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                            Icon(Icons.Default.AutoStories, contentDescription = "کتاب‌ها", tint = Color(0xFFB97848), modifier = Modifier.size(76.dp))
-                            Box(contentAlignment = Alignment.Center) {
-                                Surface(shape = CircleShape, color = Color(0xFFCBE9DE), modifier = Modifier.size(116.dp)) {}
-                                Icon(Icons.Default.Mic, contentDescription = "میکروفون", tint = Teal, modifier = Modifier.size(72.dp))
+                    if (posterBitmap != null) {
+                        Image(
+                            bitmap = posterBitmap!!.asImageBitmap(),
+                            contentDescription = "پوستر رسمی شینا AI؛ کتاب، میکروفن و قابلیت‌های برنامه",
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)),
+                            contentScale = ContentScale.Fit
+                        )
+                    } else {
+                        Box(
+                            Modifier.fillMaxWidth().height(190.dp).clip(RoundedCornerShape(30.dp))
+                                .background(Brush.verticalGradient(listOf(Color(0xFFFFF0D8), Color(0xFFE7F4E9)))),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                Icon(Icons.Default.AutoStories, contentDescription = "کتاب‌ها", tint = Color(0xFFB97848), modifier = Modifier.size(76.dp))
+                                Box(contentAlignment = Alignment.Center) {
+                                    Surface(shape = CircleShape, color = Color(0xFFCBE9DE), modifier = Modifier.size(116.dp)) {}
+                                    Icon(Icons.Default.Mic, contentDescription = "میکروفون", tint = Teal, modifier = Modifier.size(72.dp))
+                                }
+                                Icon(Icons.Default.GraphicEq, contentDescription = "موج صدا", tint = Coral, modifier = Modifier.size(62.dp))
                             }
-                            Icon(Icons.Default.GraphicEq, contentDescription = "موج صدا", tint = Coral, modifier = Modifier.size(62.dp))
                         }
                     }
 
@@ -291,16 +316,8 @@ class MainActivity : ComponentActivity() {
                         onClick = { pdfLauncher.launch("ShinaAI_Transcript.pdf") }
                     )
 
-                    OutlinedButton(
-                        onClick = { status = "ورود با گوگل هنوز به سرویس احراز هویت متصل نشده است." },
-                        modifier = Modifier.fillMaxWidth().height(54.dp),
-                        shape = RoundedCornerShape(18.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Ink)
-                    ) {
-                        Icon(Icons.Default.AccountCircle, contentDescription = null, modifier = Modifier.size(22.dp))
-                        Spacer(Modifier.width(9.dp))
-                        Text("ورود با حساب گوگل", fontWeight = FontWeight.SemiBold)
-                    }
+                    Text("قابلیت‌های اصلی", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Ink)
+                    Text("• ضبط و ذخیره فایل صوتی M4A\\n• تبدیل گفتار فارسی به متن\\n• ویرایش متن تشخیص‌داده‌شده\\n• خروجی PDF با کیفیت مناسب\\n• نگهداری فایل‌ها در فضای خصوصی برنامه", style = MaterialTheme.typography.bodyMedium, color = MutedInk, textAlign = TextAlign.Start, modifier = Modifier.fillMaxWidth())
 
                     Text(
                         "فایل‌های ضبط‌شده در فضای خصوصی برنامه نگهداری می‌شوند.",
